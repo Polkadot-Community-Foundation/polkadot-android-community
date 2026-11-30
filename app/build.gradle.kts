@@ -13,6 +13,15 @@ val localProperties = gradleLocalProperties(rootDir, providers)
 // The release variant is left unsigned when no release keystore is supplied.
 val releaseKeystoreFile: String? = localProperties.readSecretOrNull("RELEASE_KEYSTORE_FILE")
 
+// true leaves the dev variant unsigned, to be signed outside the build with a key the build never sees.
+val devUnsigned: Boolean = localProperties.readSecretOrDefault("DEV_UNSIGNED", "false").toBooleanStrict()
+
+// Lets a dev build install side by side with another dev build made for a different backend.
+val devApplicationId: String = localProperties.readSecretOrDefault("DEV_APPLICATION_ID", "io.pcf.polkadotapp.dev")
+
+// A dev build installed outside Play cannot pass Play Integrity, so gp can attest with key attestation.
+val devKeyAttestation: Boolean = localProperties.readSecretOrDefault("DEV_KEY_ATTESTATION", "false").toBooleanStrict()
+
 android {
     namespace = "io.paritytech.polkadotapp.app"
 
@@ -101,13 +110,20 @@ android {
         getByName("dev") {
             matchingFallbacks.add("debug")
 
-            signingConfig = signingConfigs.getByName("dev")
+            // Set to null, not left unset, when unsigned: initWith(debug) would otherwise sign with
+            // the debug keystore.
+            signingConfig = if (devUnsigned) null else signingConfigs.getByName("dev")
             // The ABIs :bindings:truapi-host builds the TrUAPI core for.
             ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
     }
 
     sourceSets.getByName("safetynet").manifest.srcFile("src/nightly/AndroidManifest.xml")
+
+    // Provides KeyAttestationOptIn, which switches gp from Play Integrity to key attestation.
+    if (devKeyAttestation) {
+        sourceSets.getByName("dev").java.srcDir("src/devKeyAttestation/java")
+    }
 
     flavorDimensions += "distribution"
 
@@ -120,7 +136,7 @@ android {
 // A build type can only suffix applicationId, so the dev and release ids are set per variant.
 androidComponents {
     onVariants(selector().withBuildType("dev")) { variant ->
-        variant.applicationId.set("io.pcf.polkadotapp.dev")
+        variant.applicationId.set(devApplicationId)
     }
 
     // The release build installs as the production application id, whatever APPLICATION_ID holds.
