@@ -41,9 +41,27 @@ inline fun <reified T> NetworkApiCreator.create(baseUrl: String? = null): T {
     return create(T::class.java, baseUrl)
 }
 
+// Header values that authenticate or identify the client: the bearer JWT, the Play Integrity token,
+// the install's public key and its signature over the request, and cookies.
+private val REDACTED_HEADERS = listOf(
+    "Authorization",
+    "Auth-Payload",
+    "Auth-ClientId",
+    "Auth-ClientProof",
+    "Cookie",
+    "Set-Cookie"
+)
+
 fun OkHttpClient.Builder.addDebugLoggingInterceptor(): OkHttpClient.Builder {
     if (BuildConfig.DEBUG) {
-        addInterceptor(HttpLoggingInterceptor().setLevel(HttpLoggingInterceptor.Level.BODY))
+        val level = if (BuildConfig.HTTP_BODY_LOGGING) {
+            HttpLoggingInterceptor.Level.BODY
+        } else {
+            HttpLoggingInterceptor.Level.HEADERS
+        }
+        val interceptor = HttpLoggingInterceptor().setLevel(level)
+        REDACTED_HEADERS.forEach(interceptor::redactHeader)
+        addInterceptor(interceptor)
     }
     return this
 }
