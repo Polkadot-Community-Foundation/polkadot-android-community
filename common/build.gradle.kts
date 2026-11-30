@@ -19,6 +19,8 @@ android {
         buildConfigField("String", "TESTNET_ENVIRONMENT", "\"TESTNET\"")
         buildConfigField("boolean", "COINAGE_DEBUG_FEATURES", "true")
         buildConfigField("boolean", "COINAGE_DEBUG_TOOLS", "true")
+        // Request and response bodies carry tokens and credentials, so build types opt in to logging them.
+        buildConfigField("boolean", "HTTP_BODY_LOGGING", "false")
         buildConfigField("boolean", "TESTNET_FUND_ENABLED", "true")
         buildConfigField("boolean", "SAMPLE_BOT", "true")
         buildConfigField("boolean", "SAFETY_MODE", "false")
@@ -27,6 +29,9 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            buildConfigField("boolean", "HTTP_BODY_LOGGING", "true")
+        }
         getByName("release") {
             initWith(getByName("release"))
             buildConfigField("boolean", "SAFETY_MODE", "true")
@@ -42,12 +47,14 @@ android {
             buildConfigField("boolean", "SAMPLE_BOT", "false")
             // Nightly starts as a copy of debug, so BuildConfig.DEBUG cannot tell them apart.
             buildConfigField("boolean", "COINAGE_DEBUG_TOOLS", "false")
+            buildConfigField("boolean", "HTTP_BODY_LOGGING", "true")
         }
         getByName("safetynet") {
             buildConfigField("boolean", "SAFETY_MODE", "true")
             buildConfigField("String", "TESTNET_ENVIRONMENT", "\"NIGHTLY\"")
             buildConfigField("boolean", "SAMPLE_BOT", "false")
             buildConfigField("boolean", "COINAGE_DEBUG_TOOLS", "false")
+            buildConfigField("boolean", "HTTP_BODY_LOGGING", "true")
         }
         getByName("dev") {
             buildConfigField("String", "TESTNET_ENVIRONMENT", "\"DEV\"")
