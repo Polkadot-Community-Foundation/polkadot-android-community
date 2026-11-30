@@ -235,13 +235,14 @@ An empty value counts as missing. Three helpers exist:
   (even `./gradlew help`) with `Missing secret '<NAME>'`. Because Gradle configures
   every module and every flavor regardless of the task you run, these are needed for
   **any** build, `vanilla` included.
-- `readSecretOrDefault` — falls back to a default (only the signing passwords).
+- `readSecretOrDefault` — falls back to a default (the signing passwords, and
+  `NIGHTLY_FUNDING_MNEMONIC`, which defaults to empty).
 - `readSecretOrNull` — optional; `null` selects the built-in fallback.
 
 The mandatory set, in the order Gradle reports them when absent:
 `APPLICATION_ID`, `APPLICATION_NAME`, `CONTACT_EMAIL`, `LOG_COLLECTION_EMAIL`,
 `PRIVACY_POLICY_URL`, `TERMS_OF_USE_URL`, `SENTRY_ORG`, `SENTRY_PROJECT`, `CURRENCY_SYMBOL`,
-`FIAT_SYMBOL`, `NIGHTLY_FUNDING_MNEMONIC`, `GOOGLE_OAUTH_ID`, `FIRESTORE_DATABASE_ID`,
+`FIAT_SYMBOL`, `GOOGLE_OAUTH_ID`, `FIRESTORE_DATABASE_ID`,
 `GOOGLE_PROJECT_ID`, `IOS_BUNDLE_ID`.
 
 In GitHub Actions, non-sensitive values from this section can be mapped from GitHub
@@ -297,12 +298,12 @@ or a `BuildConfig` field. Mandatory ones have no fallback; optional ones list th
 | `CURRENCY_SYMBOL`           | `common`                      | yes      | —                              | Symbol of the in-app digital currency rendered in the UI                     |
 | `FIAT_SYMBOL`               | `common`                      | yes      | —                              | Fiat symbol prefixed to amounts; `$` also puts the dollar icon on the chat pay button, any other value the neutral cash icon |
 | `FIRESTORE_DATABASE_ID`     | `tools/backup/impl`           | yes      | —                              | Firestore database holding the backup encryption-key records (§4); `(default)` for the project's default database |
-| `NIGHTLY_FUNDING_MNEMONIC`  | `feature/transactions/impl`   | yes      | —                              | Mnemonic of the funding account used to top up accounts on nightly/production test contours |
+| `NIGHTLY_FUNDING_MNEMONIC`  | `feature/transactions/impl`   | no       | empty; always empty for `dev`  | Mnemonic of the funding account used to top up accounts on test contours that do not use the faucet product |
 
 > `NIGHTLY_FUNDING_MNEMONIC` controls a funding account — keep it in a secret store
-> or untracked `local.properties`, never commit it. The build refuses to configure
-> without it, so a fork that does not use the top-up flow still has to supply a
-> throwaway mnemonic (`python3 scripts/generate-mnemonic.py` produces one). The
+> or untracked `local.properties`, never commit it. Without it the build compiles an
+> empty value and the app refuses to fund from it; the `dev` build type, which tops up
+> through the faucet product, always compiles an empty value. The
 > separate testnet Alice origin continues to use the public, well-known Substrate
 > development fixture.
 >

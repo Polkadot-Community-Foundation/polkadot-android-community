@@ -36,7 +36,8 @@ not contain credentials.
 
 Most variables below are **mandatory**: the build reads them with `readSecretOrThrow`
 and fails at configuration time when one is missing or empty, so a deploy can never ship
-a placeholder fallback. Only `signingConfigs` still uses `readSecretOrDefault`.
+a placeholder fallback. Only `signingConfigs` and `NIGHTLY_FUNDING_MNEMONIC` (empty by default, always
+empty for `dev`) use `readSecretOrDefault`.
 `SENTRY_DSN` is optional and keeps a fallback.
 
 | Variable | Purpose |

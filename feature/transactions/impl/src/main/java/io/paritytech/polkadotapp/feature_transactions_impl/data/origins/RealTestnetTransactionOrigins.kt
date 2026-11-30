@@ -43,11 +43,17 @@ internal class RealTestnetTransactionOrigins @Inject constructor(
         return MnemonicCreator.fromWords(TESTNET_MNEMONIC)
     }
 
-    private fun nightlyMnemonic(): Mnemonic {
-        check(NIGHTLY_FUNDING_MNEMONIC.isNotEmpty()) {
-            "NIGHTLY_FUNDING_MNEMONIC must be configured for nightly and production testnet funding"
-        }
+    private fun nightlyMnemonic(): Mnemonic = fundingMnemonic(NIGHTLY_FUNDING_MNEMONIC)
+}
 
-        return MnemonicCreator.fromWords(NIGHTLY_FUNDING_MNEMONIC)
+/**
+ * The funding account's mnemonic, or an IllegalStateException when the build carries none: a build
+ * may ship without one (it is optional at build time), and must then never sign as a funding account.
+ */
+internal fun fundingMnemonic(words: String): Mnemonic {
+    check(words.isNotBlank()) {
+        "NIGHTLY_FUNDING_MNEMONIC is not configured: this build carries no funding account"
     }
+
+    return MnemonicCreator.fromWords(words)
 }
