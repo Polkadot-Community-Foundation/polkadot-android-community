@@ -3,6 +3,10 @@ name: Release (Dev)
 # Devnet Android release. A dispatch on `devnet` builds the `dev` variant (io.pcf.polkadotapp.dev),
 # tags the commit `devnet/<YYYY-MM-DD>.<n>`, then publishes it and sends it to testers, each behind
 # `tester-distribution`. A dispatch on any other branch only uploads the APKs as run artifacts.
+# The `new-estate` lane builds the same variant for another backend estate from the
+# `devnet-new-estate` environment: its own application id and Firebase project, key attestation in
+# both flavors (it is installed outside Play), left unsigned for signing outside CI, and never
+# tagged, published or distributed; the APKs are only uploaded as run artifacts.
 # Upstream's nightly_release, genesis_hash_monitor, firebase_debug_distribution and
 # firebase_release_distribution workflows are deleted on purpose (they publish or open PRs
 # unattended); do not restore them.
@@ -10,6 +14,11 @@ name: Release (Dev)
 on:
   workflow_dispatch:
     inputs:
+      lane:
+        description: 'current = signed devnet build, tagged and published; new-estate = unsigned build for the new estate, run artifacts only'
+        type: choice
+        default: current
+        options: [current, new-estate]
       flavor:
         description: 'Product flavors to build (gp = Google services, vanilla = no GMS)'
         type: choice
@@ -17,7 +26,7 @@ on:
         options: [gp vanilla, gp, vanilla]
       distribute:
         # Opt-out only: it can skip distribution on a devnet run, never enable it elsewhere.
-        description: 'Allow App Distribution (only takes effect on a devnet-branch run)'
+        description: 'Allow App Distribution (only takes effect on a devnet-branch run of the current lane)'
         type: boolean
         default: true
 
@@ -31,20 +40,29 @@ env:
   HAS_R2: ${{ secrets.R2_UPLOAD_TOKEN != '' }}
   # Keyless (Workload Identity Federation) — no service-account JSON key in the repo.
   HAS_FIREBASE: ${{ secrets.GCP_WIP_GITHUB != '' && secrets.GCP_SA_GITHUB != '' }}
+  # The publishing jobs download these artifact names, so the current lane's must not change.
+  APK_GP: ${{ inputs.lane == 'new-estate' && 'app-polkadot-devnet-new-estate-unsigned' || 'app-polkadot-devnet' }}
+  APK_VANILLA: ${{ inputs.lane == 'new-estate' && 'app-polkadot-devnet-new-estate-nogms-unsigned' || 'app-polkadot-devnet-nogms' }}
 
 jobs:
   release:
     runs-on: ubuntu-latest
-    environment: devnet
+    # Secrets and variables keep the same names in both environments; each lane reads its own.
+    environment: ${{ inputs.lane == 'new-estate' && 'devnet-new-estate' || 'devnet' }}
     steps:
       - name: Check required variables
         env:
           VARS: ${{ toJSON(vars) }}
+          ENVIRONMENT: ${{ inputs.lane == 'new-estate' && 'devnet-new-estate' || 'devnet' }}
+          NEW_ESTATE: ${{ inputs.lane == 'new-estate' }}
         run: |
           required='["APPLICATION_ID","IOS_BUNDLE_ID","APPLICATION_NAME","CONTACT_EMAIL","CURRENCY_SYMBOL","FIAT_SYMBOL","FIRESTORE_DATABASE_ID","LOG_COLLECTION_EMAIL","PRIVACY_POLICY_URL","TERMS_OF_USE_URL","SENTRY_ORG","SENTRY_PROJECT"]'
+          if [ "$NEW_ESTATE" = true ]; then
+            required="$(jq -c '. + ["DEV_APPLICATION_ID","DEV_FIREBASE_PROJECT_ID"]' <<< "$required")"
+          fi
           missing="$(jq -r --argjson required "$required" '$required - (to_entries | map(select(.value != "")) | map(.key)) | join(" ")' <<< "$VARS")"
           if [ -n "$missing" ]; then
-            echo "::error::Set these variables on the devnet environment: $missing"
+            echo "::error::Set these variables on the $ENVIRONMENT environment: $missing"
             exit 1
           fi
 
@@ -117,6 +135,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Decode signing keystore
+        if: inputs.lane == 'current'
         env:
           KEYSTORE_B64: ${{ secrets.DEV_KEYSTORE_BASE64 }}
         run: echo "$KEYSTORE_B64" | base64 --decode > dev_key.jks
@@ -128,14 +147,52 @@ jobs:
           mkdir -p app/src/dev
           echo "$GS_B64" | base64 --decode > app/src/dev/google-services.json
 
+      # Environment secrets fall back to repository secrets of the same name, so a value missing from
+      # devnet-new-estate would silently build against the current estate's Firebase project.
+      - name: Check the new estate's Google services belong together
+        if: inputs.lane == 'new-estate'
+        env:
+          DEV_APPLICATION_ID: ${{ vars.DEV_APPLICATION_ID }}
+          # The project the lane must build against, named in the environment's variables: the three
+          # secrets below fall back to repository secrets of the same name, so agreeing with each other
+          # does not prove they are the new project's.
+          DEV_FIREBASE_PROJECT_ID: ${{ vars.DEV_FIREBASE_PROJECT_ID }}
+          GOOGLE_OAUTH_ID: ${{ secrets.GOOGLE_OAUTH_ID }}
+          GOOGLE_PROJECT_ID: ${{ secrets.GOOGLE_PROJECT_ID }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          json=app/src/dev/google-services.json
+
+          project="$(jq -r '.project_info.project_id // empty' "$json")" \
+            || fail "google-services.json is not valid JSON"
+          [ "$project" = "$DEV_FIREBASE_PROJECT_ID" ] \
+            || fail "google-services.json is for project '$project', not DEV_FIREBASE_PROJECT_ID"
+
+          number="$(jq -r '.project_info.project_number // empty' "$json")" \
+            || fail "google-services.json is not valid JSON"
+          [ -n "$number" ] || fail "google-services.json has no project_info.project_number"
+          jq -e --arg id "$DEV_APPLICATION_ID" \
+            'any(.client[]; .client_info.android_client_info.package_name == $id)' "$json" > /dev/null \
+            || fail "google-services.json has no Android client for DEV_APPLICATION_ID"
+          [ "$GOOGLE_PROJECT_ID" = "$number" ] \
+            || fail "GOOGLE_PROJECT_ID is not the project number in google-services.json"
+          [[ "$GOOGLE_OAUTH_ID" == "$number-"* ]] \
+            || fail "GOOGLE_OAUTH_ID is not an OAuth client of the project in google-services.json"
+
       - name: Assemble dev APKs (${{ env.FLAVORS }}, Paseo)
         env:
           CI_BUILD_ID: ${{ github.run_number }}
-          # The dev signingConfig signs at build time with the decoded keystore.
-          DEV_KEYSTORE_FILE: ${{ github.workspace }}/dev_key.jks
-          CI_KEYSTORE_PASS: ${{ secrets.CI_KEYSTORE_PASS }}
-          CI_KEYSTORE_KEY_ALIAS: ${{ secrets.CI_KEYSTORE_KEY_ALIAS }}
-          CI_KEYSTORE_KEY_PASS: ${{ secrets.CI_KEYSTORE_KEY_PASS }}
+          # The current lane signs at build time with the decoded keystore; the new-estate lane's
+          # APKs are left unsigned, to be signed outside CI.
+          DEV_KEYSTORE_FILE: ${{ inputs.lane == 'current' && format('{0}/dev_key.jks', github.workspace) || '' }}
+          CI_KEYSTORE_PASS: ${{ inputs.lane == 'current' && secrets.CI_KEYSTORE_PASS || '' }}
+          CI_KEYSTORE_KEY_ALIAS: ${{ inputs.lane == 'current' && secrets.CI_KEYSTORE_KEY_ALIAS || '' }}
+          CI_KEYSTORE_KEY_PASS: ${{ inputs.lane == 'current' && secrets.CI_KEYSTORE_KEY_PASS || '' }}
+          # Empty keeps the default dev application id.
+          DEV_APPLICATION_ID: ${{ inputs.lane == 'new-estate' && vars.DEV_APPLICATION_ID || '' }}
+          # gp attests with key attestation instead of Play Integrity; vanilla always does.
+          DEV_KEY_ATTESTATION: ${{ inputs.lane == 'new-estate' }}
+          DEV_UNSIGNED: ${{ inputs.lane == 'new-estate' }}
           # The release signingConfig is only read at configuration time.
           RELEASE_KEYSTORE_PASS: placeholder
           RELEASE_KEYSTORE_KEY_ALIAS: placeholder
@@ -211,27 +268,50 @@ jobs:
           GP=""
           GP_SRC=$(find app/build/outputs/apk/gp/dev -name '*.apk' 2>/dev/null | head -1)
           if [ -n "$GP_SRC" ]; then
-            GP="$(dirname "$GP_SRC")/app-polkadot-devnet.apk"
+            GP="$(dirname "$GP_SRC")/$APK_GP.apk"
             mv "$GP_SRC" "$GP"
           fi
           VAN_SRC=$(find app/build/outputs/apk/vanilla/dev -name '*.apk' 2>/dev/null | head -1)
           if [ -n "$VAN_SRC" ]; then
-            mv "$VAN_SRC" "$(dirname "$VAN_SRC")/app-polkadot-devnet-nogms.apk"
+            mv "$VAN_SRC" "$(dirname "$VAN_SRC")/$APK_VANILLA.apk"
           fi
           echo "gp=$GP" >> "$GITHUB_OUTPUT"
+
+      # The unsigned APKs are signed outside CI; their digests let the signer check what they got.
+      - name: Record the unsigned APK digests
+        if: inputs.lane == 'new-estate'
+        env:
+          DEV_APPLICATION_ID: ${{ vars.DEV_APPLICATION_ID }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          [ -x "$tools/aapt2" ] && [ -x "$tools/apksigner" ] || fail "no build-tools with aapt2 and apksigner"
+          for apk in app/build/outputs/apk/*/dev/*.apk; do
+            package="$("$tools/aapt2" dump packagename "$apk")"
+            [ "$package" = "$DEV_APPLICATION_ID" ] || fail "$apk is package '$package', not DEV_APPLICATION_ID"
+            if "$tools/apksigner" verify "$apk" > /dev/null 2>&1; then
+              fail "$apk is signed; the new-estate lane must leave it unsigned"
+            fi
+          done
+          {
+            echo "### Unsigned new-estate APKs"
+            echo '```'
+            (cd app/build/outputs/apk && sha256sum */dev/*.apk)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload gp APK artifact
         if: contains(env.FLAVORS, 'gp')
         uses: actions/upload-artifact@v4
         with:
-          name: app-polkadot-devnet
+          name: ${{ env.APK_GP }}
           path: app/build/outputs/apk/gp/dev/*.apk
 
       - name: Upload vanilla APK artifact
         if: contains(env.FLAVORS, 'vanilla')
         uses: actions/upload-artifact@v4
         with:
-          name: app-polkadot-devnet-nogms
+          name: ${{ env.APK_VANILLA }}
           path: app/build/outputs/apk/vanilla/dev/*.apk
 
   # ---- Tag — devnet branch only -----------------------------------------------------------
@@ -239,7 +319,7 @@ jobs:
   # approval gates below, so a rejected publish still records what was built.
   tag:
     needs: release
-    if: github.ref == 'refs/heads/devnet'
+    if: github.ref == 'refs/heads/devnet' && inputs.lane == 'current'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -267,7 +347,7 @@ jobs:
   # The GitHub Release and the downloads-host copy wait for the `tester-distribution` approval.
   publish:
     needs: [release, tag]
-    if: github.ref == 'refs/heads/devnet'
+    if: github.ref == 'refs/heads/devnet' && inputs.lane == 'current'
     runs-on: ubuntu-latest
     environment:
       name: tester-distribution
@@ -328,7 +408,7 @@ jobs:
   # Play services take the -nogms APK from the GitHub Release.
   distribute:
     needs: [tag, publish]
-    if: ${{ github.ref == 'refs/heads/devnet' && vars.FIREBASE_APP_ID_ANDROID_DEV != '' && inputs.distribute }}
+    if: ${{ github.ref == 'refs/heads/devnet' && inputs.lane == 'current' && vars.FIREBASE_APP_ID_ANDROID_DEV != '' && inputs.distribute }}
     runs-on: ubuntu-latest
     environment:
       name: tester-distribution
