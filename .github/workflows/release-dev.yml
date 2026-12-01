@@ -41,10 +41,10 @@ jobs:
         env:
           VARS: ${{ toJSON(vars) }}
         run: |
-          required='["APPLICATION_ID","IOS_BUNDLE_ID","APPLICATION_NAME","CONTACT_EMAIL","CURRENCY_SYMBOL","FIAT_SYMBOL","FIRESTORE_DATABASE_ID","LOG_COLLECTION_EMAIL","PRIVACY_POLICY_URL","TERMS_OF_USE_URL","SENTRY_ORG","SENTRY_PROJECT"]'
+          required='["APPLICATION_ID","IOS_BUNDLE_ID","APPLICATION_NAME","CONTACT_EMAIL","CURRENCY_SYMBOL","FIAT_SYMBOL","LOG_COLLECTION_EMAIL","PASSKEY_RP_ID","PRIVACY_POLICY_URL","TERMS_OF_USE_URL","SENTRY_ORG","SENTRY_PROJECT"]'
           missing="$(jq -r --argjson required "$required" '$required - (to_entries | map(select(.value != "")) | map(.key)) | join(" ")' <<< "$VARS")"
           if [ -n "$missing" ]; then
-            echo "::error::Set these variables on the devnet environment: $missing"
+            echo "::error::Set these variables on the devnet environment or the repository: $missing"
             exit 1
           fi
 
@@ -103,7 +103,6 @@ jobs:
           RELEASE_KEYSTORE_KEY_ALIAS: placeholder
           RELEASE_KEYSTORE_KEY_PASS: placeholder
           # throwing app secrets (readSecret)
-          GOOGLE_OAUTH_ID: ${{ secrets.GOOGLE_OAUTH_ID }}
           GOOGLE_PROJECT_ID: ${{ secrets.GOOGLE_PROJECT_ID }}
           # faucet (throwing secret: an empty value fails the build)
           NIGHTLY_FUNDING_MNEMONIC: ${{ secrets.DEV_FUNDING_MNEMONIC }}
@@ -114,7 +113,7 @@ jobs:
           CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL }}
           CURRENCY_SYMBOL: ${{ vars.CURRENCY_SYMBOL }}
           FIAT_SYMBOL: ${{ vars.FIAT_SYMBOL }}
-          FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID }}
+          PASSKEY_RP_ID: ${{ vars.PASSKEY_RP_ID }}
           LOG_COLLECTION_EMAIL: ${{ vars.LOG_COLLECTION_EMAIL }}
           PRIVACY_POLICY_URL: ${{ vars.PRIVACY_POLICY_URL }}
           TERMS_OF_USE_URL: ${{ vars.TERMS_OF_USE_URL }}
