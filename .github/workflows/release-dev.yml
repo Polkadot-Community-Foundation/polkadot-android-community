@@ -46,6 +46,11 @@ env:
   # The publishing jobs download these artifact names, so the current lane's must not change.
   APK_GP: ${{ inputs.lane == 'new-estate' && 'app-polkadot-devnet-new-estate-unsigned' || 'app-polkadot-devnet' }}
   APK_VANILLA: ${{ inputs.lane == 'new-estate' && 'app-polkadot-devnet-new-estate-nogms-unsigned' || 'app-polkadot-devnet-nogms' }}
+  # The devnet signing key's committed certificate (.github/signing/README.md): the sign job signs
+  # with it, and the certificate lane refuses to run while it exists. Defined once, here, so that
+  # the two jobs cannot name different files. It must name a file directly in .github/signing/,
+  # the only folder both jobs check out.
+  DEVNET_APK_CERTIFICATE: .github/signing/devnet-apk-signer-public-cert.crt
 
 jobs:
   release:
@@ -338,7 +343,6 @@ jobs:
       contents: read
       id-token: write   # Workload Identity Federation → the signing identity
     env:
-      CERTIFICATE: .github/signing/devnet-apk.crt.pem
       BUILD_TOOLS: '36.0.0'
     steps:
       - name: Check the signer secrets
@@ -363,8 +367,8 @@ jobs:
 
       - name: Check the certificate is committed
         run: |
-          if ! openssl x509 -in "$CERTIFICATE" -noout 2> /dev/null; then
-            echo "::error::No certificate at $CERTIFICATE: run the certificate lane on devnet and commit its certificate first"
+          if ! openssl x509 -in "$DEVNET_APK_CERTIFICATE" -noout 2> /dev/null; then
+            echo "::error::No certificate at $DEVNET_APK_CERTIFICATE. Once made, the devnet key's certificate must stay committed there (a new one is a new signer identity); the certificate lane is only for a key that has none (.github/signing/README.md)"
             exit 1
           fi
 
@@ -447,13 +451,13 @@ jobs:
           # ring and the committed certificate, which it shows alongside the key it matches.
           umask 077
           config="$RUNNER_TEMP/kmsp11.yaml"
-          CERTIFICATE_PEM="$(cat "$CERTIFICATE")" \
+          CERTIFICATE_PEM="$(cat "$DEVNET_APK_CERTIFICATE")" \
             yq -n '.tokens[0].key_ring = strenv(KEY_RING) | .tokens[0].certs[0] = strenv(CERTIFICATE_PEM)' > "$config"
           export KMS_PKCS11_CONFIG="$config"
           provider="$RUNNER_TEMP/sunpkcs11.cfg"
           printf 'name = kmsp11\nlibrary = %s\n' "$KMSP11_LIBRARY" > "$provider"
 
-          expected="$(openssl x509 -in "$CERTIFICATE" -outform DER | sha256sum | cut -d' ' -f1)"
+          expected="$(openssl x509 -in "$DEVNET_APK_CERTIFICATE" -outform DER | sha256sum | cut -d' ' -f1)"
           signed="$RUNNER_TEMP/signed"
           mkdir -p "$signed"
           shopt -s nullglob
@@ -508,8 +512,8 @@ jobs:
   # ---- Certificate — certificate lane, devnet branch only -----------------------------------
   # Makes a self-signed certificate for the devnet signing key, signed through Cloud KMS by the
   # same identity as the sign job, with OpenSSL's PKCS #11 engine. It is made once and committed
-  # as .github/signing/devnet-apk.crt.pem: the APK's signer identity, which Android, Firebase and
-  # the attestation backend compare, so a later run must not make a new one for the same key.
+  # at $DEVNET_APK_CERTIFICATE: the APK's signer identity, which Android, Firebase and the
+  # attestation backend compare, so a later run must not make a new one for the same key.
   certificate:
     if: inputs.lane == 'certificate'
     runs-on: ubuntu-24.04
@@ -546,10 +550,31 @@ jobs:
             echo "::error::The certificate lane runs on devnet only"
             exit 1
           fi
-          if [ -e .github/signing/devnet-apk.crt.pem ]; then
-            echo "::error::.github/signing/devnet-apk.crt.pem is already committed; remove it in a reviewed change to make a new one"
+          if [ -z "${DEVNET_APK_CERTIFICATE:-}" ]; then
+            echo "::error::DEVNET_APK_CERTIFICATE is not set"
             exit 1
           fi
+          # The signing jobs check out .github/signing/ only: a certificate named anywhere else is not
+          # seen.
+          if [[ ! "$DEVNET_APK_CERTIFICATE" =~ ^\.github/signing/[^/]+$ ]]; then
+            echo "::error::DEVNET_APK_CERTIFICATE must name a file directly in .github/signing/"
+            exit 1
+          fi
+          if [ ! -d .github/signing ]; then
+            echo "::error::.github/signing/ is not checked out"
+            exit 1
+          fi
+          # Any certificate anywhere under the folder stops the run, whatever its name, subfolder or
+          # encoding (OpenSSL reads PEM and DER), so that a moved certificate is not taken for a
+          # missing one.
+          shopt -s nullglob dotglob globstar
+          for f in "$DEVNET_APK_CERTIFICATE" .github/signing/**; do
+            if { [ -e "$f" ] || [ -L "$f" ]; } \
+              && { [[ "$f" == *-public-cert.crt ]] || openssl x509 -in "$f" -noout 2> /dev/null; }; then
+              echo "::error::A certificate is already committed in .github/signing/; remove it in a reviewed change to make a new one"
+              exit 1
+            fi
+          done
 
       - name: 'Install the Cloud KMS PKCS #11 library'
         run: |
@@ -598,7 +623,7 @@ jobs:
           subjectKeyIdentifier = hash
           EOF
 
-          out="$RUNNER_TEMP/certificate/devnet-apk.crt.pem"
+          out="$RUNNER_TEMP/certificate/${DEVNET_APK_CERTIFICATE##*/}"
           mkdir -p "$(dirname "$out")"
           # 30 years: Android does not check the dates of an APK signer's certificate, and a
           # certificate that expires cannot be replaced without changing the signer identity.
@@ -613,7 +638,7 @@ jobs:
           lower() { tr -d ':' <<< "$1" | tr 'A-F' 'a-f'; }
           {
             echo "### Devnet signing key certificate"
-            echo "Commit it as \`.github/signing/devnet-apk.crt.pem\`."
+            echo "Commit it as \`$DEVNET_APK_CERTIFICATE\`."
             echo '```'
             openssl x509 -in "$out" -noout -subject -issuer -serial -dates
             echo "SHA-256 $sha256"
@@ -629,7 +654,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: devnet-apk-certificate
-          path: ${{ runner.temp }}/certificate/devnet-apk.crt.pem
+          path: ${{ runner.temp }}/certificate/
           if-no-files-found: error
 
   # ---- Tag — devnet branch only -----------------------------------------------------------

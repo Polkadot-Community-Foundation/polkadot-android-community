@@ -6,12 +6,20 @@ jobs, which run on `devnet`, in the `devnet-new-estate-signing` environment, aft
 approves the run. The build job never holds a token. No other build shares this key or its
 certificate.
 
+Everything in this folder is public: a certificate (`*-public-cert.crt`), a public key
+(`*-public-key.pub`) and the files below. No private key is ever kept here; the signing key lives in
+Cloud KMS only. `check-public-material.sh` (CI: `signing-public-material.yml`) fails on any entry
+that is not a plainly named regular file listed in it or named as one of these; on a certificate or
+public key that is not exactly one PEM block; on a private key's PEM or OpenSSH header in any file;
+and on a listed file that is not UTF-8 text or holds a PEM block.
+
 | File | What it is |
 |---|---|
 | `install-kmsp11.sh` | installs Cloud KMS's PKCS #11 library, pinned by sha256 and checked against its release signature |
-| `kmsp11-release-signing-key.pem` | Google's public key for that signature, from the library's user guide at the pinned release |
+| `kmsp11-release-verification-public-key.pub` | Google's public key for that signature, from the library's user guide at the pinned release |
 | `unpack-apk-artifact.py` | unpacks one APK from a downloaded artifact archive, accepting only that exact file |
-| `devnet-apk.crt.pem` | the signing key's certificate: the APK's signer identity, made once by the `certificate` lane |
+| `devnet-apk-signer-public-cert.crt` | the signing key's certificate: the APK's signer identity, made once by the `certificate` lane |
+| `check-public-material.sh` | checks that this folder holds only certificates, public keys, this README and the scripts listed here |
 
 ## The certificate
 
@@ -22,7 +30,9 @@ therefore made once and committed here, not made on every run:
 1. Run `release-dev.yml` on `devnet` with lane `certificate` and approve the signing environment.
    The job makes a self-signed certificate for the key, signed through Cloud KMS, and shows it
    with its SHA-256 and SHA-1 in the run summary and as the `devnet-apk-certificate` artifact.
-2. Commit it here as `devnet-apk.crt.pem`.
+2. Commit it here as `devnet-apk-signer-public-cert.crt`. It stays in this folder: the signing jobs
+   check out only `.github/signing/`, and the certificate lane refuses to run while any certificate
+   (PEM or DER) is anywhere in it.
 3. Lane `new-estate` on `devnet` then signs with the key and this certificate, and fails unless
    each signed APK's signer is exactly this certificate.
 
