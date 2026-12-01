@@ -5,11 +5,13 @@ name: Release (Dev)
 # `tester-distribution`. A dispatch on any other branch only uploads the APKs as run artifacts.
 # The `new-estate` lane builds the same variant for another backend estate from the
 # `devnet-new-estate` environment: its own application id and Firebase project, key attestation in
-# both flavors (it is installed outside Play), and never tagged, published or distributed; the APKs
-# are only uploaded as run artifacts. The build leaves them unsigned. On `devnet`, the `sign` job
-# then signs them with the devnet signing key, held in Cloud KMS, in the
-# `devnet-new-estate-signing` environment, whose approval every run needs. The `certificate` lane
-# makes that key's certificate, once, for committing to `.github/signing/` (see its README.md).
+# both flavors (it is installed outside Play), and never tagged, published or distributed. The build
+# leaves its APKs unsigned and hands them on as run artifacts kept for a day. On `devnet`, the `sign`
+# job then signs them with the devnet signing key, held in Cloud KMS, in the
+# `devnet-new-estate-signing` environment, whose approval every run needs, and checks them. The fork
+# is public, so the signed APKs are not kept as run artifacts, and the unsigned ones are deleted
+# once signed. The `certificate` lane makes that key's certificate, once, for committing to
+# `.github/signing/` (see its README.md).
 # Upstream's nightly_release, genesis_hash_monitor, firebase_debug_distribution and
 # firebase_release_distribution workflows are deleted on purpose (they publish or open PRs
 # unattended); do not restore them.
@@ -18,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       lane:
-        description: 'current = signed devnet build, tagged and published; new-estate = build for the new estate, signed with the devnet key on devnet, run artifacts only; certificate = make the devnet key''s certificate, on devnet'
+        description: 'current = signed devnet build, tagged and published; new-estate = build for the new estate, signed and checked with the devnet key on devnet, no signed APK kept; certificate = make the devnet key''s certificate, on devnet'
         type: choice
         default: current
         options: [current, new-estate, certificate]
@@ -315,6 +317,9 @@ jobs:
         with:
           name: ${{ env.APK_GP }}
           path: app/build/outputs/apk/gp/dev/*.apk
+          # The fork is public: the new-estate lane keeps its unsigned APKs for a day; 0 is the
+          # repository default.
+          retention-days: ${{ inputs.lane == 'new-estate' && 1 || 0 }}
 
       - name: Upload vanilla APK artifact
         if: contains(env.FLAVORS, 'vanilla')
@@ -322,6 +327,7 @@ jobs:
         with:
           name: ${{ env.APK_VANILLA }}
           path: app/build/outputs/apk/vanilla/dev/*.apk
+          retention-days: ${{ inputs.lane == 'new-estate' && 1 || 0 }}
 
   # ---- Signing — new-estate lane, devnet branch only ----------------------------------------
   # Signs the release job's unsigned APKs with the devnet signing key, which never leaves Cloud
@@ -489,21 +495,41 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload the signed gp APK
-        if: contains(env.FLAVORS, 'gp')
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: app-polkadot-devnet-new-estate
-          path: ${{ runner.temp }}/signed/app-polkadot-devnet-new-estate.apk
-          if-no-files-found: error
-
-      - name: Upload the signed vanilla APK
-        if: contains(env.FLAVORS, 'vanilla')
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: app-polkadot-devnet-new-estate-nogms
-          path: ${{ runner.temp }}/signed/app-polkadot-devnet-new-estate-nogms.apk
-          if-no-files-found: error
+  # ---- Discard the unsigned APKs — new-estate lane, after a successful sign -----------------
+  # They only carry the build to the sign job. They are deleted once it has signed and checked
+  # them, and not after a failure, so that re-running the failed sign job still finds them; either
+  # way they expire after a day. A job of its own, so that the token that can delete artifacts is
+  # never in a job that holds the signing identity.
+  discard-unsigned:
+    needs: sign
+    if: inputs.lane == 'new-estate' && needs.sign.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write   # delete this run's artifacts
+    steps:
+      - name: Delete the unsigned APK artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          for flavor in $FLAVORS; do
+            case "$flavor" in
+              gp) name="$APK_GP" ;;
+              vanilla) name="$APK_VANILLA" ;;
+              *) echo "::error::unknown flavor $flavor"; exit 1 ;;
+            esac
+            ids="$(gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts?name=$name" --jq '.artifacts[].id')"
+            if [ -z "$ids" ]; then
+              echo "::error::No artifact $name in this run"
+              exit 1
+            fi
+            for id in $ids; do
+              gh api --method DELETE "repos/$REPO/actions/artifacts/$id"
+              echo "Deleted $name ($id)"
+            done
+          done
 
   # ---- Certificate — certificate lane, devnet branch only -----------------------------------
   # Makes a self-signed certificate for the devnet signing key, signed through Cloud KMS by the
