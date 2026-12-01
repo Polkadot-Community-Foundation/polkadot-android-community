@@ -59,7 +59,9 @@ jobs:
     # Secrets and variables keep the same names in both environments; each lane reads its own.
     environment: ${{ inputs.lane == 'new-estate' && 'devnet-new-estate' || 'devnet' }}
     outputs:
-      # The new-estate lane's unsigned APKs, as {"<file>": "<sha256>"}, for the sign job to check.
+      # The new-estate lane's unsigned APKs, as {"<flavor>": "<sha256>"}, for the sign job to check.
+      # Keyed by flavor, not file name: GitHub drops a job output that its secret masking would alter,
+      # so the output carries as little text as it can.
       unsigned: ${{ steps.unsigned.outputs.sha256 }}
     steps:
       - name: Check required variables
@@ -311,7 +313,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           digests="$(sha256sum app/build/outputs/apk/*/dev/*.apk \
-            | jq -R -s -c 'split("\n") | map(select(length > 0) | capture("^(?<sha>[0-9a-f]{64})  (?<path>.+)$") | {(.path | split("/") | last): .sha}) | add')"
+            | jq -R -s -c 'split("\n") | map(select(length > 0) | capture("^(?<sha>[0-9a-f]{64})  (?<path>.+)$") | {(.path | split("/") | .[-3]): .sha}) | add')"
           echo "sha256=$digests" >> "$GITHUB_OUTPUT"
 
       - name: Upload gp APK artifact
@@ -417,10 +419,28 @@ jobs:
         env:
           BUILT: ${{ needs.release.outputs.unsigned }}
         run: |
+          # GitHub drops a job output that its secret masking would alter. Should that happen to the
+          # digests, the next build has new ones, so a new run is the remedy; re-running this job alone
+          # reuses the empty output.
+          if [ -z "$BUILT" ]; then
+            msg="The release job's APK digests are missing (GitHub dropped the output: see 'Skip output' in its log). Dispatch the workflow again."
+            echo "::error::$msg"
+            echo "### Not signed: $msg" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           cd "$RUNNER_TEMP/unsigned"
-          got="$(sha256sum -- *.apk \
-            | jq -R -s -c 'split("\n") | map(select(length > 0) | capture("^(?<sha>[0-9a-f]{64})  (?<path>.+)$") | {(.path): .sha}) | add')"
-          if ! jq -e -n --argjson built "$BUILT" --argjson got "$got" '$built == $got' > /dev/null; then
+          got='{}'
+          for flavor in $FLAVORS; do
+            case "$flavor" in
+              gp) name="$APK_GP" ;;
+              vanilla) name="$APK_VANILLA" ;;
+              *) echo "::error::unknown flavor $flavor"; exit 1 ;;
+            esac
+            got="$(jq -c --arg f "$flavor" --arg s "$(sha256sum "$name.apk" | cut -d' ' -f1)" '. + {($f): $s}' <<< "$got")"
+          done
+          shopt -s nullglob; apks=(*.apk)
+          if [ "${#apks[@]}" -ne "$(wc -w <<< "$FLAVORS")" ] \
+            || ! jq -e -n --argjson built "$BUILT" --argjson got "$got" '$built == $got' > /dev/null; then
             echo "::error::The downloaded APKs are not the ones the release job built"
             exit 1
           fi
