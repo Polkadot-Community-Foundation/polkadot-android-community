@@ -677,17 +677,45 @@ jobs:
       HAS_R2: ${{ secrets.R2_UPLOAD_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
       TAG: ${{ needs.tag.outputs.tag }}
     steps:
-      # Only the release body template is needed; skip the full history.
+      # Only the release body template and the unpack script are needed; skip the full history.
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: docs/SUPPORTED_DEVICES.md
+          sparse-checkout: |
+            docs/SUPPORTED_DEVICES.md
+            .github/signing/unpack-apk-artifact.py
           sparse-checkout-cone-mode: false
 
-      - name: Download the APKs built by the release job
-        uses: actions/download-artifact@v4
+      # Downloaded as archives, not extracted: the unpack step accepts only the one expected APK in
+      # each, so a crafted archive from the build cannot write anywhere else in this job.
+      - name: Download the gp APK built by the release job (not extracted)
+        if: contains(env.FLAVORS, 'gp')
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: app-polkadot-devnet*
-          path: apk
+          name: ${{ env.APK_GP }}
+          path: ${{ runner.temp }}/download/gp
+          skip-decompress: true
+
+      - name: Download the vanilla APK built by the release job (not extracted)
+        if: contains(env.FLAVORS, 'vanilla')
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.APK_VANILLA }}
+          path: ${{ runner.temp }}/download/vanilla
+          skip-decompress: true
+
+      # Into apk/<artifact name>/<artifact name>.apk, the layout the steps below expect.
+      - name: Unpack the APKs
+        run: |
+          for flavor in $FLAVORS; do
+            case "$flavor" in
+              gp) name="$APK_GP" ;;
+              vanilla) name="$APK_VANILLA" ;;
+              *) echo "::error::unknown flavor $flavor"; exit 1 ;;
+            esac
+            mkdir -p "apk/$name"
+            python3 -I .github/signing/unpack-apk-artifact.py \
+              "$RUNNER_TEMP/download/$flavor" "$name.apk" "apk/$name"
+          done
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -735,17 +763,28 @@ jobs:
       contents: read
       id-token: write   # Workload Identity Federation → Firebase App Distribution
     steps:
-      # Only the distribution script is needed; skip the full history.
+      # Only the distribution script and the unpack script are needed; skip the full history.
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: scripts/ci
+          sparse-checkout: |
+            scripts/ci
+            .github/signing/unpack-apk-artifact.py
           sparse-checkout-cone-mode: false
 
-      - name: Download the gp APK built by the release job
-        uses: actions/download-artifact@v4
+      # Downloaded as an archive, not extracted, and unpacked by a script that accepts only the one
+      # expected APK, before the job authenticates to Google Cloud.
+      - name: Download the gp APK built by the release job (not extracted)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: app-polkadot-devnet
-          path: apk
+          path: ${{ runner.temp }}/download/gp
+          skip-decompress: true
+
+      - name: Unpack the gp APK
+        run: |
+          mkdir -p apk
+          python3 -I .github/signing/unpack-apk-artifact.py \
+            "$RUNNER_TEMP/download/gp" app-polkadot-devnet.apk apk
 
       - name: Compose App Distribution release notes
         id: notes

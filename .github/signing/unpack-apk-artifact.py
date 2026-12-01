@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Unpack one APK from a downloaded artifact archive, refusing anything else in it.
 
-The sign job downloads the build job's artifacts without extracting them (download-artifact's
-skip-decompress) and unpacks them here, so that a crafted archive cannot write outside the target:
+The jobs of release-dev.yml that read the build job's APKs (sign, publish, distribute) download its
+artifacts without extracting them (download-artifact's skip-decompress) and unpack them here, so
+that a crafted archive cannot write outside the target:
 an entry name with a directory part, "..", an absolute path, a link, a second entry, encryption or
 an unusual compression method is refused before anything is written, and an entry that fails to
 read back as declared (CRC, size, local header) leaves no file behind.
