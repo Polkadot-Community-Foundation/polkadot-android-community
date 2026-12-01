@@ -2,7 +2,7 @@
 
 The `production` branch is an upstream release tag of
 [paritytech/polkadot-android-community](https://github.com/paritytech/polkadot-android-community)
-plus the changes listed here. Upstream base: `v1.0.0-1073`.
+plus the changes listed here. Upstream base: `v1.0.0-1106`.
 
 On every upstream sync, keep each change below unless its "Retire when" condition holds, and
 re-run its check against the new tag to see whether upstream still needs it. `TAG` is the
@@ -53,16 +53,6 @@ These stay for as long as PCF builds this app.
 - **Upstream still affected if:** `git show TAG:<file> | grep -c "trimEnd('/')"` prints `0`.
 - **Retire when:** upstream normalises the URL, or the gateway URL is set per platform without
   the slash.
-
-### New accounts are not put into the coinage restore gate
-
-- **Origin:** `a1e09e90`
-- **File:** `feature/usernames/impl/.../ClaimUsernameViewModel.kt`
-- **Problem:** when `recoverUsername()` fails for a freshly created account, `isNewAccount`
-  stays `false`. The coinage restore gate then greys out Get CASH and the drip.
-- **Upstream still affected if:** `git show TAG:<file> | grep -A3 "BackupOutcome.NoNeedToBackup"`
-  does not call `saveIsNewAccount()`.
-- **Retire when:** upstream marks new accounts at the create outcome.
 
 ### `sr25519-vrf` dependency graph pinned
 
