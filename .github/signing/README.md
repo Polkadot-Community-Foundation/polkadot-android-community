@@ -11,7 +11,7 @@ certificate.
 | `install-kmsp11.sh` | installs Cloud KMS's PKCS #11 library, pinned by sha256 and checked against its release signature |
 | `kmsp11-release-signing-key.pem` | Google's public key for that signature, from the library's user guide at the pinned release |
 | `unpack-apk-artifact.py` | unpacks one APK from a downloaded artifact archive, accepting only that exact file |
-| `devnet-apk.crt.pem` | the signing key's certificate: the APK's signer identity (added once the `certificate` lane has made it) |
+| `devnet-apk.crt.pem` | the signing key's certificate: the APK's signer identity, made once by the `certificate` lane |
 
 ## The certificate
 
