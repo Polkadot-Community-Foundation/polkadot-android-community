@@ -483,6 +483,11 @@ jobs:
           shopt -s nullglob
           apks=("$RUNNER_TEMP"/unsigned/*-unsigned.apk)
           [ "${#apks[@]}" -gt 0 ] || fail "no unsigned APK to sign"
+          # When verification or a check of its report fails, the report's scheme and signer lines are
+          # printed first: the schemes found and the certificates they name, nothing else. apksigner's
+          # own errors go to stderr, which reaches the log as it is.
+          explain() { grep -E '^(Verified using v[0-9.]+ scheme|Number of signers|Signer #[0-9]+ certificate (DN|SHA-256 digest))' <<< "$report" || true; fail "$(basename "$out") $1"; }
+          expect() { grep -qx "$1" <<< "$report" || explain "$2"; }
           for apk in "${apks[@]}"; do
             out="$signed/$(basename "$apk" -unsigned.apk).apk"
             # The provider is installed (--provider-class), not only used to open the KeyStore: the
@@ -493,17 +498,20 @@ jobs:
               --ks NONE --ks-type PKCS11 \
               --provider-class sun.security.pkcs11.SunPKCS11 --provider-arg "$provider" \
               --ks-pass pass:unused \
+              --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
               --v4-signing-enabled false \
               --in "$apk" --out "$out"
             "$tools/zipalign" -c -p 4 "$out" > /dev/null || fail "$(basename "$out") is not aligned"
-            report="$("$tools/apksigner" verify --verbose --print-certs "$out")"
-            grep -qx 'Verified using v2 scheme (APK Signature Scheme v2): true' <<< "$report" \
-              || fail "$(basename "$out") has no valid v2 signature"
-            grep -qx 'Verified using v3 scheme (APK Signature Scheme v3): true' <<< "$report" \
-              || fail "$(basename "$out") has no valid v3 signature"
-            grep -qx 'Number of signers: 1' <<< "$report" || fail "$(basename "$out") does not have exactly one signer"
+            # apksigner verifies only the schemes Android reads across the APK's SDK range: from API 28
+            # Android reads v3, so for these APKs (minSdk 29) it would leave the v2 block unchecked and
+            # report it false. Verifying from API 24 checks the v2 block as well as v3.
+            report="$("$tools/apksigner" verify --verbose --print-certs --min-sdk-version 24 "$out")" \
+              || explain "does not verify"
+            expect 'Verified using v2 scheme (APK Signature Scheme v2): true' "has no valid v2 signature"
+            expect 'Verified using v3 scheme (APK Signature Scheme v3): true' "has no valid v3 signature"
+            expect 'Number of signers: 1' "does not have exactly one signer"
             got="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$report")"
-            [ "$got" = "$expected" ] || fail "$(basename "$out") is signed by $got, not by the committed certificate $expected"
+            [ "$got" = "$expected" ] || explain "is signed by $got, not by the committed certificate $expected"
           done
           {
             echo "### Signed new-estate APKs"
