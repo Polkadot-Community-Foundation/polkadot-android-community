@@ -571,7 +571,8 @@ jobs:
   # ---- Scan the signed APKs — new-estate lane, devnet branch only ---------------------------
   # Before anything is published, each signed APK is searched for the value of every secret a job
   # in devnet-new-estate (the build's environment) can read (8 bytes or more once trimmed, the
-  # --public names skipped), for BIP39 mnemonics and for private key blocks, by
+  # --public names and any value that is exactly an allowed public phrase skipped), for BIP39
+  # mnemonics and for private key blocks, by
   # .github/signing/scan-apk-secrets.py, which names what it finds but prints no value and fails
   # closed. A job of its own, in the build's environment so that it sees the build's secrets;
   # besides this repository's code it runs only the pinned checkout and download-artifact actions.
@@ -631,7 +632,8 @@ jobs:
 
       # --public: values the build puts in the APK by design (the Firebase project's identifiers and
       # configuration) or that are not credentials (the keystore's key alias). The allowed mnemonic
-      # is Substrate's public development phrase (DEV_PHRASE), not a secret. The allowed keys are
+      # is Substrate's public development phrase (DEV_PHRASE), not a secret; it is allowed as a
+      # phrase, and a secret value that is exactly that phrase is not searched. The allowed keys are
       # the public test keys google-http-client ships (com.google.api.client.testing.json.webtoken
       # .TestCertificates), which google-api-client pulls into the unminified dev build.
       - name: Scan them for secrets, mnemonics and private keys
