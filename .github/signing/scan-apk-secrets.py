@@ -14,8 +14,11 @@ on:
   job's toJSON(secrets)). Each value is searched as UTF-8, as UTF-16LE and trimmed of surrounding
   whitespace; for a name ending in _BASE64 its decoded bytes are searched too (standard or
   URL-safe alphabet, padded or not). Names given with --public are skipped: their values are in
-  the APK by design. Values shorter than 8 bytes once trimmed are not searched (they would match
-  by chance); only their count is printed.
+  the APK by design. A value that, less surrounding spaces, tabs and line breaks, is exactly a
+  valid phrase of the pinned wordlist (lower case, single spaces) whose SHA-256 is given with
+  --allow-mnemonic-sha256 is not searched either: that public phrase is allowed in the APK as a
+  phrase. Values shorter than 8 bytes once trimmed are not searched (they would match by chance).
+  For both, only a count is printed, never a name.
 - a BIP39 English mnemonic: 12, 15, 18, 21 or 24 consecutive words of the pinned wordlist, in any
   letter case, separated by up to 16 spaces, newlines, commas, semicolons, quotes or brackets
   (a JSON array too), possibly glued to text before or after, whose checksum is valid, in
@@ -112,15 +115,34 @@ def b64_variants(value):
     return [d for d in out if len(d) >= MIN_LEN]
 
 
-def secret_patterns(secrets, public):
-    """[(name, [patterns])] to search, the public names skipped, and the count of short values."""
-    patterns, skipped, short = [], [], 0
+def allowed_phrase(value, index, allowed_phrases):
+    """Whether value, less surrounding ASCII whitespace, is exactly an allowlisted BIP39 phrase."""
+    text = value.strip(" \t\r\n")
+    words = text.split(" ")
+    # Checked against the wordlist and its checksum before hashing, so that an allow entry exempts
+    # a phrase and nothing else, and only in the exact form the allowlist hashes.
+    return (len(words) in LENGTHS and all(w in index for w in words)
+            and checksum_ok([index[w] for w in words])
+            and hashlib.sha256(text.encode("ascii")).hexdigest() in allowed_phrases)
+
+
+def secret_patterns(secrets, public, allowed_phrases, index):
+    """[(name, [patterns])] to search, the public names skipped, the count of values that are an
+    allowed public phrase, and the count of short values."""
+    patterns, skipped, phrases_skipped, short = [], [], 0, 0
     for name in sorted(secrets):
         value = secrets[name]
         if not isinstance(value, str):
             raise ScanError(f"secret {name} is not a string")
         if name in public:
             skipped.append(name)
+            continue
+        # The allowlisted phrase is in the APK by design; a value that is exactly that phrase carries
+        # nothing the APK may not, and searching for it would refuse every build. Only a count is
+        # printed: a name would tie a secret to a public value in a public log. Any other value, a
+        # real mnemonic included, is still searched.
+        if allowed_phrase(value, index, allowed_phrases):
+            phrases_skipped += 1
             continue
         pats = []
         if len(value.strip().encode("utf-8")) >= MIN_LEN:
@@ -135,7 +157,7 @@ def secret_patterns(secrets, public):
             short += 1
             continue
         patterns.append((name, list(dict.fromkeys(pats))))
-    return patterns, skipped, short
+    return patterns, skipped, phrases_skipped, short
 
 
 def load_wordlist(path, pin):
@@ -249,11 +271,11 @@ def main():
         raise ScanError("SECRETS is missing or is not JSON") from e
     if not isinstance(secrets, dict) or not secrets:
         raise ScanError("SECRETS is not a non-empty JSON object")
-    patterns, skipped, short = secret_patterns(secrets, set(args.public))
-    index = load_wordlist(args.wordlist, args.wordlist_sha256)
-    WORDS.extend(sorted(index, key=index.get))
     allowed = set(args.allow_mnemonic_sha256)
     allowed_keys = set(args.allow_key_sha256)
+    index = load_wordlist(args.wordlist, args.wordlist_sha256)
+    WORDS.extend(sorted(index, key=index.get))
+    patterns, skipped, phrases_skipped, short = secret_patterns(secrets, set(args.public), allowed, index)
 
     with open(args.apk, "rb") as f:
         apk = f.read()
@@ -281,6 +303,7 @@ def main():
 
     print(f"scanned {count} blobs for {len(patterns)} secrets, BIP39 mnemonics and private keys; "
           f"public by design, not searched: {', '.join(skipped) or 'none'}; "
+          f"{phrases_skipped} value(s) that are an allowed public phrase not searched; "
           f"{short} value(s) under {MIN_LEN} bytes not searched; "
           f"{allowed_seen} allowed public phrase(s); {keys_seen} allowed public test key(s)")
     for line in sorted(set(findings)):
