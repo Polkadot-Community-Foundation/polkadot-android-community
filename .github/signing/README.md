@@ -19,7 +19,9 @@ and on a listed file that is not UTF-8 text or holds a PEM block.
 | `kmsp11-release-verification-public-key.pub` | Google's public key for that signature, from the library's user guide at the pinned release |
 | `unpack-apk-artifact.py` | unpacks one APK from a downloaded artifact archive, accepting only that exact file |
 | `devnet-apk-signer-public-cert.crt` | the signing key's certificate: the APK's signer identity, made once by the `certificate` lane |
-| `check-public-material.sh` | checks that this folder holds only certificates, public keys, this README and the scripts listed here |
+| `check-public-material.sh` | checks that this folder holds only certificates, public keys, this README and the files listed here |
+| `scan-apk-secrets.py` | refuses an APK that holds a secret's value, a BIP39 mnemonic or a private key block; names what it finds, prints no value (the `scan` job) |
+| `bip39-english-wordlist.txt` | the BIP39 English wordlist the scan reads, pinned by its SHA-256 in `release-dev.yml` |
 
 ## The certificate
 
