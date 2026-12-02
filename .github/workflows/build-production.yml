@@ -4,21 +4,27 @@ name: Build (Production)
 # Storage bucket, since Actions artifacts are public in this repository. Signing runs in its own
 # job behind the `production-distribution` approval; `distribute` sends the signed APK to the
 # internal tester group behind a second approval.
+#
+# `signing: upload-key` signs the app bundle for Google Play with the upload key, which never
+# leaves Cloud KMS, in `sign-upload`, behind the `production-signing` approval; the bundle reaches
+# that job through a private bucket of its own, and is uploaded to Play by hand. `signing:
+# upload-certificate` makes that key's certificate, once, for committing to `.github/signing/`
+# (see its README.md). Neither publishes anything.
 
 on:
   workflow_dispatch:
     inputs:
       signing:
-        description: 'none = unsigned artifact (default). production = sign with the release keystore (requires approval).'
+        description: 'none = unsigned artifact (default). production = sign with the release keystore (requires approval). upload-key = sign the bundle for Google Play with the upload key (requires approval). upload-certificate = make the upload key''s certificate, once.'
         type: choice
         default: none
-        options: [none, production]
+        options: [none, production, upload-key, upload-certificate]
       ref:
         description: 'Empty = the dispatched commit. Otherwise a production/* tag, to rebuild a frozen baseline. Tags older than upstream v1.0.0-1106 need their own workflow: dispatch on the tag itself.'
         type: string
         default: ''
       version_code:
-        description: 'versionCode. For a Play upload use the latest in Play Console + 1. Defaults to the run number.'
+        description: 'versionCode. Required with upload-key: above every versionCode Play has seen for this app. Otherwise defaults to the run number.'
         type: string
         default: ''
       distribute:
@@ -38,11 +44,20 @@ env:
   CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED: "False"
   NDK_VERSION: "29.0.14206865"
   PRODUCTION_APPLICATION_ID: io.pcf.polkadotapp
+  # The upload key's committed certificate (.github/signing/README.md): sign-upload signs under it
+  # and checks the signed bundle against it, and upload-certificate refuses to run while it
+  # exists. It must name a file directly in .github/signing/, the only folder these jobs check out.
+  UPLOAD_CERTIFICATE: .github/signing/production-upload-public-cert.crt
+  # The passkey domain a bundle for Google Play may carry. A shipped app's passkey domain can never
+  # change, so it is set here in a change of its own once chosen; while it is empty, or differs
+  # from the build's PASSKEY_RP_ID, signing=upload-key refuses to build.
+  PLAY_PASSKEY_RP_ID: ''
 
 jobs:
   # Production builds come only from the production branch or a production/* tag.
   resolve:
     name: Require a production ref
+    if: inputs.signing != 'upload-certificate'
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.trusted.outputs.sha }}
@@ -51,6 +66,7 @@ jobs:
         id: trusted
         env:
           INPUT_REF: ${{ inputs.ref }}
+          SIGNING: ${{ inputs.signing }}
         run: |
           set -euo pipefail
           case "$GITHUB_REF" in
@@ -60,6 +76,12 @@ jobs:
               exit 1
               ;;
           esac
+          # A bundle for Play is built from the head of the production branch, never a tag or an
+          # older commit.
+          if [ "$SIGNING" = upload-key ] && { [ "$GITHUB_REF" != refs/heads/production ] || [ -n "$INPUT_REF" ]; }; then
+            echo "::error::signing=upload-key builds the head of the production branch only: dispatch on production, with ref empty"
+            exit 1
+          fi
           if [ -z "$INPUT_REF" ]; then
             echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             echo "building the dispatched commit $GITHUB_SHA ($GITHUB_REF)"
@@ -91,15 +113,36 @@ jobs:
     outputs:
       apk: ${{ steps.upload.outputs.apk }}
       aab: ${{ steps.upload.outputs.aab }}
+      # signing=upload-key: the unsigned bundle's object name in the hand-off bucket, and its sha256.
+      handoff_aab: ${{ steps.handoff.outputs.object }}
+      handoff_aab_sha256: ${{ steps.handoff.outputs.sha256 }}
+    env:
+      # Wallets are derived from passkeys of this domain, so it must never change for a
+      # shipped app. Pinned here: a variable would fall back to the repository-level value
+      # whenever the environment lacks one.
+      PASSKEY_RP_ID: passkey.api.pcf.network
     steps:
       - name: Require the private output configuration
         env:
+          SIGNING: ${{ inputs.signing }}
           BUILD_BUCKET: ${{ vars.BUILD_BUCKET }}
           GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          ANDROID_BUILD_BUCKET: ${{ secrets.ANDROID_BUILD_BUCKET }}
+          ANDROID_BUILD_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.ANDROID_BUILD_WORKLOAD_IDENTITY_PROVIDER }}
         run: |
           missing=0
-          for name in BUILD_BUCKET GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT; do
+          # upload-key hands the bundle to its signing job through a bucket of its own.
+          if [ "$SIGNING" = upload-key ]; then
+            names="ANDROID_BUILD_BUCKET ANDROID_BUILD_WORKLOAD_IDENTITY_PROVIDER"
+            if [ -z "$PLAY_PASSKEY_RP_ID" ] || [ "$PLAY_PASSKEY_RP_ID" != "$PASSKEY_RP_ID" ]; then
+              echo "::error::signing=upload-key: the passkey domain for Play is not set, or is not the one this build pins ($PASSKEY_RP_ID)"
+              missing=1
+            fi
+          else
+            names="BUILD_BUCKET GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT"
+          fi
+          for name in $names; do
             if [ -z "${!name}" ]; then
               echo "::error::$name is not set in the production environment; refusing to build without a private output"
               missing=1
@@ -107,28 +150,31 @@ jobs:
           done
           exit "$missing"
 
-      - uses: actions/checkout@v4
+      # Actions are pinned by commit: this job builds what a signing job signs, and holds a token.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Set up Node 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
 
       - name: Set up Rust + Android targets
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-12-02
         with:
+          toolchain: 1.100.1
           targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
           # The action defaults to `tools platform-tools`; Google removed `tools`, so the default fails on an SDK cache miss.
           packages: platform-tools
@@ -136,8 +182,12 @@ jobs:
       - name: Install NDK ${{ env.NDK_VERSION }}
         run: sdkmanager "ndk;${{ env.NDK_VERSION }}" "platforms;android-36"
 
-      - name: Set up Gradle (with cache)
-        uses: gradle/actions/setup-gradle@v4
+      # A cache can be restored from another branch's runs (the default branch's), so a bundle
+      # for Play is built without one.
+      - name: Set up Gradle (with cache, except for Play)
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        with:
+          cache-disabled: ${{ inputs.signing == 'upload-key' }}
 
       - name: Decode google-services.json (release source set)
         env:
@@ -184,17 +234,25 @@ jobs:
           TERMS_OF_USE_URL: ${{ vars.TERMS_OF_USE_URL }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
-          # Wallets are derived from passkeys of this domain, so it must never change for a
-          # shipped app. Pinned here: a variable would fall back to the repository-level value
-          # whenever the environment lacks one.
-          PASSKEY_RP_ID: passkey.api.pcf.network
           GOOGLE_PROJECT_ID: ${{ secrets.GOOGLE_PROJECT_ID_PROD || secrets.GOOGLE_PROJECT_ID }}
           # Required at configuration time; the faucet is disabled in release builds.
           NIGHTLY_FUNDING_MNEMONIC: 'unused in production faucet disabled in release builds'
+          SIGNING: ${{ inputs.signing }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
         run: |
           # Versions.kt falls back to a fixed versionCode when CI_BUILD_ID is not an integer.
           if ! [[ "$CI_BUILD_ID" =~ ^[1-9][0-9]*$ ]]; then
             echo "::error::version_code must be a positive integer, got '$CI_BUILD_ID'."
+            exit 1
+          fi
+          # Play's highest versionCode is 2100000000, and Versions.kt silently falls back to a fixed
+          # one when the value does not fit an Int. For Play, the number is chosen, never the run's.
+          if (( ${#CI_BUILD_ID} > 10 )) || (( CI_BUILD_ID > 2100000000 )); then
+            echo "::error::version_code must be at most 2100000000, got '$CI_BUILD_ID'."
+            exit 1
+          fi
+          if [ "$SIGNING" = upload-key ] && [ -z "$INPUT_VERSION_CODE" ]; then
+            echo "::error::signing=upload-key needs version_code: above every versionCode Play has seen for this app."
             exit 1
           fi
           for V in PRODUCTION_APPLICATION_ID APPLICATION_ID IOS_BUNDLE_ID APPLICATION_NAME CONTACT_EMAIL CURRENCY_SYMBOL FIAT_SYMBOL LOG_COLLECTION_EMAIL PRIVACY_POLICY_URL TERMS_OF_USE_URL SENTRY_ORG SENTRY_PROJECT GOOGLE_PROJECT_ID PASSKEY_RP_ID; do
@@ -221,15 +279,42 @@ jobs:
             { echo '- ✅ UNSIGNED (as designed; the build job holds no keystore)'; } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # The domain a shipped app's passkey wallets are bound to: the bundle must carry the pinned
+      # one, and not the repository-level variable's, which serves other builds.
+      - name: Check the bundle's passkey domain
+        env:
+          REPOSITORY_PASSKEY_RP_ID: ${{ vars.PASSKEY_RP_ID }}
+        run: |
+          set -euo pipefail
+          AAB=$(find app/build/outputs/bundle/gpRelease -name '*.aab' | head -1)
+          [ -n "$AAB" ] || { echo "::error::no gpRelease AAB produced"; exit 1; }
+          dex="$RUNNER_TEMP/bundle-dex"
+          unzip -p "$AAB" 'base/dex/*.dex' > "$dex"
+          [ -s "$dex" ] || { echo "::error::no dex in the bundle"; exit 1; }
+          if ! grep -a -q -F "$PASSKEY_RP_ID" "$dex"; then
+            echo "::error::the bundle does not carry the passkey domain $PASSKEY_RP_ID"
+            exit 1
+          fi
+          if [ -n "$REPOSITORY_PASSKEY_RP_ID" ] && [ "$REPOSITORY_PASSKEY_RP_ID" != "$PASSKEY_RP_ID" ] \
+            && grep -a -q -F "$REPOSITORY_PASSKEY_RP_ID" "$dex"; then
+            echo "::error::the bundle carries the repository-level passkey domain as well"
+            exit 1
+          fi
+          rm -f "$dex"
+          echo "the bundle carries the passkey domain $PASSKEY_RP_ID"
+
       - uses: google-github-actions/auth@v3
+        if: inputs.signing != 'upload-key'
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
       - uses: google-github-actions/setup-gcloud@v3
+        if: inputs.signing != 'upload-key'
 
       - name: Upload the unsigned build to the private bucket
         id: upload
+        if: inputs.signing != 'upload-key'
         env:
           BUILD_BUCKET: ${{ vars.BUILD_BUCKET }}
         run: |
@@ -249,6 +334,48 @@ jobs:
             echo '```'
             echo "gs://${BUILD_BUCKET}/${PREFIX}/$(basename "$APK")"
             echo "gs://${BUILD_BUCKET}/${PREFIX}/$(basename "$AAB")"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # signing=upload-key: the build job's own identity may only add objects to the hand-off
+      # bucket. Nothing is exported into the job's environment; only the upload step gets the
+      # credentials file, and removes it when done.
+      - name: Authenticate to the hand-off bucket (keyless)
+        id: handoff_auth
+        if: inputs.signing == 'upload-key'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.ANDROID_BUILD_WORKLOAD_IDENTITY_PROVIDER }}
+          export_environment_variables: false
+
+      - name: Hand the unsigned bundle to the signing job
+        id: handoff
+        if: inputs.signing == 'upload-key'
+        env:
+          BUCKET: ${{ secrets.ANDROID_BUILD_BUCKET }}
+          CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: ${{ steps.handoff_auth.outputs.credentials_file_path }}
+          CLOUDSDK_CORE_DISABLE_PROMPTS: '1'
+          BUILT_SHA: ${{ needs.resolve.outputs.sha }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f -- "$CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"' EXIT
+          mapfile -t bundles < <(find app/build/outputs/bundle/gpRelease -name '*.aab')
+          [ "${#bundles[@]}" -eq 1 ] || { echo "::error::expected one gpRelease AAB, found ${#bundles[@]}"; exit 1; }
+          AAB="${bundles[0]}"
+          name="$(basename "$AAB")"
+          [[ "$name" =~ ^[A-Za-z0-9._-]+\.aab$ ]] || { echo "::error::unexpected bundle name"; exit 1; }
+          object="android/unsigned/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/${name}"
+          sha256="$(sha256sum "$AAB" | cut -d' ' -f1)"
+          .github/signing/gcs-create-object.sh "$BUCKET" "$object" "$AAB"
+          echo "object=${object}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${sha256}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Unsigned bundle handed to the signing job"
+            echo "Commit ${BUILT_SHA}, versionCode ${VERSION_CODE}"
+            echo '```'
+            echo "${object}"
+            echo "sha256 ${sha256}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -446,16 +573,307 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # ---- Upload key: signing=upload-certificate, production branch only ----------------------
+  # Makes a self-signed certificate for the upload key, signed through Cloud KMS by the same
+  # identity as sign-upload, with OpenSSL's PKCS #11 engine, then signs and verifies a throwaway
+  # JAR with it exactly as sign-upload signs a bundle. It is made once and committed at
+  # $UPLOAD_CERTIFICATE, and Google Play registers it as the app's upload key. Nothing is uploaded
+  # as an artifact: the certificate is shown in the run summary.
+  upload-certificate:
+    name: Make the upload key's certificate
+    if: inputs.signing == 'upload-certificate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production-signing
+    permissions:
+      contents: read
+      id-token: write   # Workload Identity Federation → the signing identity
+    steps:
+      - name: Check the signer secrets
+        env:
+          PROVIDER: ${{ secrets.UPLOAD_SIGNER_WORKLOAD_IDENTITY_PROVIDER }}
+          ACCOUNT: ${{ secrets.UPLOAD_SIGNER_SERVICE_ACCOUNT }}
+          KEY_RING: ${{ secrets.UPLOAD_SIGNER_KEY_RING }}
+          KEY: ${{ secrets.UPLOAD_SIGNER_KEY }}
+        run: |
+          for name in PROVIDER ACCOUNT KEY_RING KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Set the UPLOAD_SIGNER_* secrets on the production-signing environment"
+              exit 1
+            fi
+          done
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/signing
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      # A second certificate for the same key would need a second registration at Play.
+      - name: Check this is production and no certificate is committed yet
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/production ]; then
+            echo "::error::The upload certificate is made on production only"
+            exit 1
+          fi
+          if [[ ! "$UPLOAD_CERTIFICATE" =~ ^\.github/signing/[^/]+$ ]]; then
+            echo "::error::UPLOAD_CERTIFICATE must name a file directly in .github/signing/"
+            exit 1
+          fi
+          if [ ! -d .github/signing ]; then
+            echo "::error::.github/signing/ is not checked out"
+            exit 1
+          fi
+          # Any certificate anywhere under the folder stops the run, whatever its name, subfolder or
+          # encoding (OpenSSL reads PEM and DER), so that a moved certificate is not taken for a
+          # missing one.
+          shopt -s nullglob dotglob globstar
+          for f in "$UPLOAD_CERTIFICATE" .github/signing/**; do
+            if { [ -e "$f" ] || [ -L "$f" ]; } \
+              && { [[ "$f" == *-public-cert.crt ]] || openssl x509 -in "$f" -noout 2> /dev/null; }; then
+              echo "::error::A certificate is already committed in .github/signing/; remove it in a reviewed change to make a new one"
+              exit 1
+            fi
+          done
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: 'Install the Cloud KMS PKCS #11 library'
+        run: |
+          library="$(.github/signing/install-kmsp11.sh "$RUNNER_TEMP/kmsp11")"
+          echo "KMSP11_LIBRARY=$library" >> "$GITHUB_ENV"
+
+      - name: "Install OpenSSL's PKCS #11 engine"
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q --yes --no-install-recommends libengine-pkcs11-openssl
+          dpkg-query -W libengine-pkcs11-openssl
+
+      # Exports nothing into the job's environment (the project id would print in later steps);
+      # only the step that signs gets the credentials file, and removes it when done (the action's
+      # own cleanup skips a file it did not export).
+      - name: Authenticate to Google Cloud (keyless)
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.UPLOAD_SIGNER_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.UPLOAD_SIGNER_SERVICE_ACCOUNT }}
+          export_environment_variables: false
+
+      - name: Make the certificate and test-sign with it
+        env:
+          KEY_RING: ${{ secrets.UPLOAD_SIGNER_KEY_RING }}
+          KEY: ${{ secrets.UPLOAD_SIGNER_KEY }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.auth.outputs.credentials_file_path }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f -- "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          umask 077
+          config="$RUNNER_TEMP/kmsp11.yaml"
+          yq -n '.tokens[0].key_ring = strenv(KEY_RING)' > "$config"
+          export KMS_PKCS11_CONFIG="$config" PKCS11_MODULE_PATH="$KMSP11_LIBRARY"
+
+          request="$RUNNER_TEMP/certificate.cnf"
+          cat > "$request" <<'EOF'
+          [req]
+          prompt = no
+          distinguished_name = subject
+          x509_extensions = extensions
+          [subject]
+          O = Polkadot Community Foundation
+          CN = Polkadot app upload
+          [extensions]
+          subjectKeyIdentifier = hash
+          EOF
+
+          cert="$RUNNER_TEMP/certificate/${UPLOAD_CERTIFICATE##*/}"
+          mkdir -p "$(dirname "$cert")"
+          # 30 years, well past Play's and Android's dates; replacing it means another upload key
+          # reset at Play.
+          openssl req -new -x509 -config "$request" -sha256 -days 10950 \
+            -engine pkcs11 -keyform engine -key "pkcs11:object=$KEY;type=private" -out "$cert"
+          # Self-signed: its own public key verifies its signature, so it was made by that key.
+          # -check_ss_sig, since OpenSSL does not otherwise check a trust anchor's own signature.
+          openssl verify -check_ss_sig -CAfile "$cert" "$cert"
+
+          # The same signing path as sign-upload, on a throwaway JAR, so that it is proven before
+          # the certificate is registered at Play.
+          CERTIFICATE_PEM="$(cat "$cert")" \
+            yq -n '.tokens[0].key_ring = strenv(KEY_RING) | .tokens[0].certs[0] = strenv(CERTIFICATE_PEM)' > "$config"
+          test_dir="$RUNNER_TEMP/self-test"
+          mkdir -p "$test_dir"
+          printf 'upload key self-test\n' > "$test_dir/self-test.txt"
+          "$JAVA_HOME/bin/jar" --create --file "$test_dir/self-test.jar" -C "$test_dir" self-test.txt
+          "$GITHUB_WORKSPACE/.github/signing/sign-with-upload-key.sh" "$KMSP11_LIBRARY" "$cert" \
+            "$test_dir/self-test.jar" "$test_dir/self-test-signed.jar"
+
+          sha256="$(openssl x509 -in "$cert" -noout -fingerprint -sha256 | cut -d= -f2)"
+          sha1="$(openssl x509 -in "$cert" -noout -fingerprint -sha1 | cut -d= -f2)"
+          {
+            echo "### Upload key certificate"
+            echo "Self-test: a JAR signed through the key verifies against this certificate."
+            echo "Commit it as \`$UPLOAD_CERTIFICATE\`; then compare its public key with the key's (.github/signing/README.md) before Play sees it."
+            echo '```'
+            openssl x509 -in "$cert" -noout -subject -issuer -serial -dates
+            echo "SHA-256 $sha256"
+            echo "SHA-1   $sha1"
+            echo '```'
+            echo '```'
+            cat "$cert"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---- Upload key: signing=upload-key, production branch only ------------------------------
+  # Signs the build job's unsigned bundle with the upload key, which never leaves Cloud KMS,
+  # through Cloud KMS's PKCS #11 library and jarsigner, under the committed certificate. Only this
+  # job holds the signing identity, in the production-signing environment, whose approval every
+  # run needs. The signed bundle goes back to the hand-off bucket, never to an artifact; it is
+  # uploaded to Play by hand.
+  sign-upload:
+    name: Sign the bundle with the upload key
+    needs: [resolve, build]
+    if: inputs.signing == 'upload-key' && github.ref == 'refs/heads/production'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production-signing
+    permissions:
+      contents: read
+      id-token: write   # Workload Identity Federation → the signing identity
+    steps:
+      - name: Check the signer secrets
+        env:
+          PROVIDER: ${{ secrets.UPLOAD_SIGNER_WORKLOAD_IDENTITY_PROVIDER }}
+          ACCOUNT: ${{ secrets.UPLOAD_SIGNER_SERVICE_ACCOUNT }}
+          KEY_RING: ${{ secrets.UPLOAD_SIGNER_KEY_RING }}
+          KEY: ${{ secrets.UPLOAD_SIGNER_KEY }}
+          BUCKET: ${{ secrets.ANDROID_BUILD_BUCKET }}
+        run: |
+          for name in PROVIDER ACCOUNT KEY_RING KEY BUCKET; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Set the UPLOAD_SIGNER_* secrets and ANDROID_BUILD_BUCKET on the production-signing environment"
+              exit 1
+            fi
+          done
+
+      # The branch can move between the dispatch and this job's approval: what is signed is the
+      # branch's head at this moment, and both are printed before anything is signed.
+      - name: Check the build is the production branch's head
+        env:
+          BUILT_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+          head="$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/production | cut -f1)"
+          {
+            echo "### Commit to be signed"
+            echo "built: ${BUILT_SHA}"
+            echo "production head: ${head}"
+            echo "dispatched: ${GITHUB_SHA}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ ! "$BUILT_SHA" =~ ^[0-9a-f]{40}$ ]] || [ "$BUILT_SHA" != "$head" ] || [ "$BUILT_SHA" != "$GITHUB_SHA" ]; then
+            echo "::error::The build ($BUILT_SHA) is not the production branch's head ($head) and the dispatched commit ($GITHUB_SHA): dispatch again"
+            exit 1
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/signing
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Check the certificate is committed
+        run: |
+          if ! openssl x509 -in "$UPLOAD_CERTIFICATE" -noout 2> /dev/null; then
+            echo "::error::No certificate at $UPLOAD_CERTIFICATE. Make it once with signing=upload-certificate, commit it, and have Play register it (.github/signing/README.md)"
+            exit 1
+          fi
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: 'Install the Cloud KMS PKCS #11 library'
+        run: |
+          library="$(.github/signing/install-kmsp11.sh "$RUNNER_TEMP/kmsp11")"
+          echo "KMSP11_LIBRARY=$library" >> "$GITHUB_ENV"
+
+      # Exports nothing into the job's environment (the project id would print in later steps);
+      # only the next step gets the credentials file, and removes it when done.
+      - name: Authenticate to Google Cloud (keyless)
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.UPLOAD_SIGNER_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.UPLOAD_SIGNER_SERVICE_ACCOUNT }}
+          export_environment_variables: false
+
+      # One step from download to upload, so that the credentials exist only while it runs.
+      - name: Sign the bundle and hand it back
+        env:
+          KEY_RING: ${{ secrets.UPLOAD_SIGNER_KEY_RING }}
+          BUCKET: ${{ secrets.ANDROID_BUILD_BUCKET }}
+          AAB_OBJECT: ${{ needs.build.outputs.handoff_aab }}
+          AAB_SHA256: ${{ needs.build.outputs.handoff_aab_sha256 }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.auth.outputs.credentials_file_path }}
+          CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: ${{ steps.auth.outputs.credentials_file_path }}
+          CLOUDSDK_CORE_DISABLE_PROMPTS: '1'
+        run: |
+          set -euo pipefail
+          trap 'rm -f -- "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          fail() { echo "::error::$*"; echo "### Not signed: $*" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+          command -v gcloud > /dev/null || fail "gcloud is not on the runner"
+
+          # GitHub drops a job output that its secret masking would alter; a missing or malformed
+          # one, or one from another run, stops here. A re-run is refused too: dispatch again.
+          [ "$GITHUB_RUN_ATTEMPT" = 1 ] || fail "a re-run cannot sign: dispatch again"
+          [[ "$AAB_OBJECT" =~ ^android/unsigned/${GITHUB_RUN_ID}-1/[A-Za-z0-9._-]+\.aab$ ]] \
+            || fail "the build job's bundle name is missing, malformed or not this run's: dispatch again"
+          [[ "$AAB_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail "the build job's bundle digest is missing or malformed: dispatch again"
+
+          mkdir -p "$RUNNER_TEMP/unsigned" "$RUNNER_TEMP/signed"
+          name="${AAB_OBJECT##*/}"
+          unsigned="$RUNNER_TEMP/unsigned/$name"
+          signed="$RUNNER_TEMP/signed/$name"
+          gcloud storage cp "gs://${BUCKET}/${AAB_OBJECT}" "$unsigned"
+          printf '%s  %s\n' "$AAB_SHA256" "$unsigned" | sha256sum --check --strict --quiet \
+            || fail "the downloaded bundle is not the one the build job made"
+
+          umask 077
+          config="$RUNNER_TEMP/kmsp11.yaml"
+          CERTIFICATE_PEM="$(cat "$UPLOAD_CERTIFICATE")" \
+            yq -n '.tokens[0].key_ring = strenv(KEY_RING) | .tokens[0].certs[0] = strenv(CERTIFICATE_PEM)' > "$config"
+          export KMS_PKCS11_CONFIG="$config"
+          .github/signing/sign-with-upload-key.sh "$KMSP11_LIBRARY" "$UPLOAD_CERTIFICATE" "$unsigned" "$signed"
+
+          object="android/signed/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/${name}"
+          if ! .github/signing/gcs-create-object.sh "$BUCKET" "$object" "$signed"; then
+            msg="the bundle was signed, but storing it as ${object} was not confirmed (sha256 $(sha256sum "$signed" | cut -d' ' -f1)): look for it in the bucket before dispatching again"
+            echo "::error::$msg"
+            echo "### Signed, not confirmed stored: $msg" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          {
+            echo "### Signed bundle stored privately"
+            echo "Upload it to Play by hand. Certificate SHA-256 \`$(openssl x509 -in "$UPLOAD_CERTIFICATE" -outform DER | sha256sum | cut -d' ' -f1)\`"
+            echo '```'
+            echo "${object}"
+            echo "sha256 $(sha256sum "$signed" | cut -d' ' -f1)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # A signed build tags the commit it built. Rebuilds of a production/* tag are already tagged.
   tag:
     name: Tag the signed commit
-    needs: [resolve, sign]
-    if: ${{ github.event.inputs.signing == 'production' && inputs.ref == '' }}
+    needs: [resolve, sign, sign-upload]
+    if: ${{ !cancelled() && inputs.ref == '' && needs.resolve.result == 'success' && (needs.sign.result == 'success' || needs.sign-upload.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.resolve.outputs.sha }}
 
