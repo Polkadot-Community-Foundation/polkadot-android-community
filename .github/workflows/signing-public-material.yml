@@ -1,0 +1,27 @@
+name: Signing material
+
+# .github/signing/ holds public material only (see its README.md), checked by its
+# check-public-material.sh on every pull request and every push to production. No path filter: the
+# check takes seconds, and a path filter skips the workflow on a large enough diff.
+on:
+  pull_request:
+  push:
+    branches: [production]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check signing material is public
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/signing
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Check .github/signing/
+        run: .github/signing/check-public-material.sh .github/signing
