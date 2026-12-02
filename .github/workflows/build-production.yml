@@ -49,11 +49,10 @@ env:
   # The passkey domain a bundle for Google Play may carry. A shipped app's passkey domain can never
   # change, so it is set here in a change of its own once chosen; while it is empty, or differs
   # from the build's PASSKEY_RP_ID, signing=upload-key refuses to build.
-  PLAY_PASSKEY_RP_ID: passkey.api.pcf.network
-  # While set, every upload-key run says so in its summary: the bundle it signs is not to be
-  # uploaded to any Play track, since its passkey domain is not the store app's final one. Emptied in
-  # the change that sets that domain above.
-  PLAY_UPLOAD_NOTE: 'sign-only, not for Play upload'
+  PLAY_PASSKEY_RP_ID: passkey.api.polkadot.com
+  # While set, every upload-key run shows it in its summary, and the bundle it signs is not to be
+  # uploaded to any Play track. Empty: the summary says to upload the signed bundle by hand.
+  PLAY_UPLOAD_NOTE: ''
 
 jobs:
   # Production builds come only from the production branch or a production/* tag.
@@ -121,7 +120,7 @@ jobs:
       # Wallets are derived from passkeys of this domain, so it must never change for a
       # shipped app. Pinned here: a variable would fall back to the repository-level value
       # whenever the environment lacks one.
-      PASSKEY_RP_ID: passkey.api.pcf.network
+      PASSKEY_RP_ID: passkey.api.polkadot.com
     steps:
       - name: Require the private output configuration
         env:
