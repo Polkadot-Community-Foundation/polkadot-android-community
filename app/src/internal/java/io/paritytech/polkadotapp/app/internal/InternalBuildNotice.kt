@@ -86,6 +86,7 @@ private class NoticeOverlay(
 
     fun dismiss() {
         (view.parent as? ViewGroup)?.removeView(view)
+        backKeyInterceptor.active = false
         if (activity.window.callback === backKeyInterceptor) {
             activity.window.callback = backKeyInterceptor.delegate
         }
@@ -93,9 +94,14 @@ private class NoticeOverlay(
     }
 }
 
+// Another callback wrapper (Sentry's user-interaction tracking) can be installed on top of this one
+// while the notice shows, so dismiss() cannot always put the original callback back; the interceptor
+// then stays in the chain and only stops swallowing Back.
 private class BackKeyInterceptor(val delegate: Window.Callback) : Window.Callback by delegate {
+    var active = true
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        event.keyCode == KeyEvent.KEYCODE_BACK || delegate.dispatchKeyEvent(event)
+        (active && event.keyCode == KeyEvent.KEYCODE_BACK) || delegate.dispatchKeyEvent(event)
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
