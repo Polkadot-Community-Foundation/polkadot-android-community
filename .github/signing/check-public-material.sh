@@ -60,7 +60,8 @@ for path in "$1"/*; do
       openssl pkey -pubin -in "$path" -pubout 2> /dev/null | cmp -s - "$path" \
         || fail "$path" "is not exactly one PEM public key"
       ;;
-    README.md | check-public-material.sh | install-kmsp11.sh | unpack-apk-artifact.py)
+    README.md | check-public-material.sh | install-kmsp11.sh | unpack-apk-artifact.py \
+      | scan-apk-secrets.py | bip39-english-wordlist.txt)
       # shellcheck disable=SC2094 # tr and cmp both only read the file
       if ! iconv -f UTF-8 -t UTF-8 "$path" > /dev/null 2>&1 \
         || ! tr -d '\000' < "$path" | cmp -s - "$path"; then
