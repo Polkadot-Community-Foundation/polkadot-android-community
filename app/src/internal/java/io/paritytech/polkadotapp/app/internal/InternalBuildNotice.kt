@@ -62,7 +62,7 @@ private class NoticeOverlay(
             InternalBuildNoticeScreen(
                 isDebuggable = buildInfo.isDebuggable,
                 hasDebugMenu = buildInfo.hasDebugMenu,
-                hasGoogleBackup = buildInfo.hasGoogleBackup,
+                hasPasskeyBackup = buildInfo.hasPasskeyBackup,
                 sentryStatus = buildInfo.sentryStatus,
                 onContinue = onContinue,
                 onCloseApp = onCloseApp,

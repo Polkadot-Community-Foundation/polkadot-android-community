@@ -53,7 +53,7 @@ private const val CONFIRMATIONS_MAX_HEIGHT_FRACTION = 0.4f
 fun InternalBuildNoticeScreen(
     isDebuggable: Boolean,
     hasDebugMenu: Boolean,
-    hasGoogleBackup: Boolean,
+    hasPasskeyBackup: Boolean,
     sentryStatus: SentryStatus,
     onContinue: () -> Unit,
     onCloseApp: () -> Unit,
@@ -63,7 +63,7 @@ fun InternalBuildNoticeScreen(
         val nightColors = remember { PolkadotAppTheme.BerlinNight.colors() }
         CompositionLocalProvider(LocalPolkadotColors provides nightColors) {
             NoticeContent(
-                paragraphs = noticeParagraphs(isDebuggable, hasDebugMenu, hasGoogleBackup, sentryStatus),
+                paragraphs = noticeParagraphs(isDebuggable, hasDebugMenu, hasPasskeyBackup, sentryStatus),
                 sentryStatus = sentryStatus,
                 onContinue = onContinue,
                 onCloseApp = onCloseApp,
@@ -229,7 +229,7 @@ private val NoticeParagraph.textRes: Int
         NoticeParagraph.SENTRY -> R.string.internal_build_notice_sentry
         NoticeParagraph.DEBUGGABLE -> R.string.internal_build_notice_debuggable
         NoticeParagraph.DEBUG_MENU -> R.string.internal_build_notice_debug_menu
-        NoticeParagraph.GOOGLE_BACKUP -> R.string.internal_build_notice_google_backup
+        NoticeParagraph.PASSKEY_BACKUP -> R.string.internal_build_notice_passkey_backup
         NoticeParagraph.KEYS -> R.string.internal_build_notice_keys
     }
 
@@ -242,7 +242,7 @@ private fun InternalBuildNoticeScreenPreview() {
     InternalBuildNoticeScreen(
         isDebuggable = true,
         hasDebugMenu = true,
-        hasGoogleBackup = true,
+        hasPasskeyBackup = true,
         sentryStatus = SentryStatus.Active("io.pcf.polkadotapp.internal@1.0.0-internal+28"),
         onContinue = {},
         onCloseApp = {},

@@ -196,15 +196,6 @@ jobs:
             exit 1
           fi
           echo "google-services.json carries a client entry for $PKG"
-          # Google Sign-In needs an Android OAuth client for the package and its signing certificate,
-          # or it fails with DEVELOPER_ERROR. Only a warning: without it Google sign-in and cloud backup
-          # fail, and the rest of the internal build works.
-          if [ "$VARIANT" = gpInternal ] && ! jq -e --arg pkg "$PKG" \
-               'any(.client[]?.oauth_client[]?; .client_type == 1
-                    and .android_info.package_name == $pkg
-                    and (.android_info.certificate_hash // "") != "")' "$FILE" >/dev/null; then
-            echo "::warning::google-services.json has no Android OAuth client (client_type 1) with a certificate hash for $PKG; Google Sign-In will fail with DEVELOPER_ERROR."
-          fi
 
       - name: Assemble ${{ env.VARIANT }}
         env:

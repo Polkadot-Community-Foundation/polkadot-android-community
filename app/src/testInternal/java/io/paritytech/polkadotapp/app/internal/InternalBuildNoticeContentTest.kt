@@ -14,10 +14,10 @@ class InternalBuildNoticeContentTest {
                 NoticeParagraph.SENTRY,
                 NoticeParagraph.DEBUGGABLE,
                 NoticeParagraph.DEBUG_MENU,
-                NoticeParagraph.GOOGLE_BACKUP,
+                NoticeParagraph.PASSKEY_BACKUP,
                 NoticeParagraph.KEYS,
             ),
-            noticeParagraphs(isDebuggable = true, hasDebugMenu = true, hasGoogleBackup = true, sentryStatus = active)
+            noticeParagraphs(isDebuggable = true, hasDebugMenu = true, hasPasskeyBackup = true, sentryStatus = active)
         )
     }
 
@@ -28,10 +28,10 @@ class InternalBuildNoticeContentTest {
                 NoticeParagraph.SCOPE,
                 NoticeParagraph.SENTRY,
                 NoticeParagraph.DEBUG_MENU,
-                NoticeParagraph.GOOGLE_BACKUP,
+                NoticeParagraph.PASSKEY_BACKUP,
                 NoticeParagraph.KEYS,
             ),
-            noticeParagraphs(isDebuggable = false, hasDebugMenu = true, hasGoogleBackup = true, sentryStatus = active)
+            noticeParagraphs(isDebuggable = false, hasDebugMenu = true, hasPasskeyBackup = true, sentryStatus = active)
         )
     }
 
@@ -42,10 +42,10 @@ class InternalBuildNoticeContentTest {
                 NoticeParagraph.SCOPE,
                 NoticeParagraph.SENTRY,
                 NoticeParagraph.DEBUGGABLE,
-                NoticeParagraph.GOOGLE_BACKUP,
+                NoticeParagraph.PASSKEY_BACKUP,
                 NoticeParagraph.KEYS,
             ),
-            noticeParagraphs(isDebuggable = true, hasDebugMenu = false, hasGoogleBackup = true, sentryStatus = active)
+            noticeParagraphs(isDebuggable = true, hasDebugMenu = false, hasPasskeyBackup = true, sentryStatus = active)
         )
     }
 
@@ -59,7 +59,7 @@ class InternalBuildNoticeContentTest {
                 NoticeParagraph.DEBUG_MENU,
                 NoticeParagraph.KEYS,
             ),
-            noticeParagraphs(isDebuggable = true, hasDebugMenu = true, hasGoogleBackup = false, sentryStatus = active)
+            noticeParagraphs(isDebuggable = true, hasDebugMenu = true, hasPasskeyBackup = false, sentryStatus = active)
         )
     }
 
@@ -70,13 +70,13 @@ class InternalBuildNoticeContentTest {
                 NoticeParagraph.SCOPE,
                 NoticeParagraph.DEBUGGABLE,
                 NoticeParagraph.DEBUG_MENU,
-                NoticeParagraph.GOOGLE_BACKUP,
+                NoticeParagraph.PASSKEY_BACKUP,
                 NoticeParagraph.KEYS,
             ),
             noticeParagraphs(
                 isDebuggable = true,
                 hasDebugMenu = true,
-                hasGoogleBackup = true,
+                hasPasskeyBackup = true,
                 sentryStatus = SentryStatus.NotConfigured,
             )
         )

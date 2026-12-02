@@ -18,7 +18,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val APP_PACKAGE_PREFIX = "io.paritytech.polkadotapp."
-private const val NOTICE_ACKNOWLEDGEMENT_FILE = "internal_build_notice_acknowledged"
+// Versioned: a new name shows the notice again on installs that acknowledged an earlier text.
+// v2 describes passkey backup, which replaced the Google Drive backup.
+private const val NOTICE_ACKNOWLEDGEMENT_FILE = "internal_build_notice_acknowledged_v2"
 private const val GP_FLAVOR = "gp"
 
 /**
@@ -43,7 +45,7 @@ class InternalBuildProvider @Inject constructor(
 internal class InternalBuildInfo(
     val isDebuggable: Boolean,
     val hasDebugMenu: Boolean,
-    val hasGoogleBackup: Boolean,
+    val hasPasskeyBackup: Boolean,
     val sentryStatus: SentryStatus,
 )
 
@@ -59,10 +61,10 @@ private fun readBuildInfo(context: Context): InternalBuildInfo {
 
     return InternalBuildInfo(
         isDebuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
-        // The flag App uses to enable the shake-to-open debug menu and the dev reset prompt.
+        // The flag App uses to enable the shake-to-open debug menu.
         hasDebugMenu = BuildConfig.DEBUG,
-        // Only the gp flavor signs in with Google and backs up to Drive; vanilla has no-op auth.
-        hasGoogleBackup = BuildConfig.FLAVOR == GP_FLAVOR,
+        // Only the gp flavor has passkey wallets; vanilla builds have no passkey domain.
+        hasPasskeyBackup = BuildConfig.FLAVOR == GP_FLAVOR,
         sentryStatus = sentryStatus,
     )
 }
