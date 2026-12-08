@@ -1,8 +1,9 @@
 name: Build (Production)
 
-# Builds the production variant (`gpRelease`) on dispatch. Outputs go only to a private Cloud
-# Storage bucket, since Actions artifacts are public in this repository. Signing runs in its own
-# job behind the `production-distribution` approval; `distribute` sends the signed APK to the
+# Builds the production variant (`gpRelease`) on dispatch, or with `flavor: vanilla` the variant
+# without Google Play services (`vanillaRelease`) as an unsigned APK. Outputs go only to a private
+# Cloud Storage bucket, since Actions artifacts are public in this repository. Signing runs in its
+# own job behind the `production-distribution` approval; `distribute` sends the signed APK to the
 # internal tester group behind a second approval.
 #
 # `signing: upload-key` signs the app bundle for Google Play in `sign-upload`, behind the
@@ -25,6 +26,11 @@ on:
         description: 'versionCode. Required with upload-key: above every versionCode Play has seen for this app. Otherwise defaults to the run number.'
         type: string
         default: ''
+      flavor:
+        description: 'gp = the Google Play build (default). vanilla = the build without Google Play services: an unsigned APK only, so signing must be none.'
+        type: choice
+        default: gp
+        options: [gp, vanilla]
       distribute:
         description: 'Send the signed APK to the production Firebase tester group. Requires signing=production.'
         type: boolean
@@ -67,8 +73,15 @@ jobs:
         env:
           INPUT_REF: ${{ inputs.ref }}
           SIGNING: ${{ inputs.signing }}
+          FLAVOR: ${{ inputs.flavor }}
+          DISTRIBUTE: ${{ inputs.distribute }}
         run: |
           set -euo pipefail
+          # Every signing lane signs the gp outputs; a vanilla APK is signed outside this workflow.
+          if [ "$FLAVOR" != gp ] && { [ "$SIGNING" != none ] || [ "$DISTRIBUTE" = true ]; }; then
+            echo "::error::flavor=$FLAVOR builds an unsigned APK only: dispatch with signing=none and distribute off"
+            exit 1
+          fi
           case "$GITHUB_REF" in
             refs/heads/production | refs/tags/production/*) ;;
             *)
@@ -103,7 +116,7 @@ jobs:
           echo "building tag $INPUT_REF at $sha"
 
   build:
-    name: Build gpRelease (unsigned)
+    name: Build ${{ inputs.flavor }}Release (unsigned)
     needs: resolve
     runs-on: ubuntu-latest
     environment: production
@@ -121,6 +134,7 @@ jobs:
       # shipped app. Pinned here: a variable would fall back to the repository-level value
       # whenever the environment lacks one.
       PASSKEY_RP_ID: passkey.api.polkadot.com
+      FLAVOR: ${{ inputs.flavor }}
     steps:
       - name: Require the private output configuration
         env:
@@ -182,11 +196,11 @@ jobs:
         run: sdkmanager "ndk;${{ env.NDK_VERSION }}" "platforms;android-36"
 
       # A cache can be restored from another branch's runs (the default branch's), so a bundle
-      # for Play is built without one.
-      - name: Set up Gradle (with cache, except for Play)
+      # for Play, and a vanilla APK that is shipped outside Play, are built without one.
+      - name: Set up Gradle (with cache, except for shipped builds)
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
-          cache-disabled: ${{ inputs.signing == 'upload-key' }}
+          cache-disabled: ${{ inputs.signing == 'upload-key' || inputs.flavor == 'vanilla' }}
 
       - name: Decode google-services.json (release source set)
         env:
@@ -217,7 +231,7 @@ jobs:
           fi
           echo "google-services.json carries a client entry for $PRODUCTION_APPLICATION_ID"
 
-      - name: Assemble + bundle gpRelease
+      - name: Assemble ${{ inputs.flavor }}Release
         env:
           # Play needs a versionCode above every one already uploaded, and the run number is not.
           CI_BUILD_ID: ${{ inputs.version_code || github.run_number }}
@@ -260,47 +274,69 @@ jobs:
               exit 1
             fi
           done
-          ./gradlew :app:assembleGpRelease :app:bundleGpRelease \
-            --no-daemon --stacktrace
+          case "$FLAVOR" in
+            gp) tasks=(:app:assembleGpRelease :app:bundleGpRelease) ;;
+            vanilla) tasks=(:app:assembleVanillaRelease) ;;
+            *) echo "::error::unknown flavor '$FLAVOR'"; exit 1 ;;
+          esac
+          ./gradlew "${tasks[@]}" --no-daemon --stacktrace
 
       - name: Report signing state (expect UNSIGNED)
         run: |
-          APK=$(find app/build/outputs/apk/gp/release -name '*.apk' | head -1)
-          [ -n "$APK" ] || { echo "::error::no gpRelease APK produced"; exit 1; }
+          APK=$(find "app/build/outputs/apk/$FLAVOR/release" -name '*.apk' | head -1)
+          [ -n "$APK" ] || { echo "::error::no ${FLAVOR}Release APK produced"; exit 1; }
           BT=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -type d | sort -V | tail -1)
           echo "### Production build — signing state" >> "$GITHUB_STEP_SUMMARY"
           if "$BT/apksigner" verify --print-certs "$APK" > certs.txt 2>&1; then
-            echo "::warning::The gpRelease APK is SIGNED but this job holds no production key material."
+            echo "::warning::The ${FLAVOR}Release APK is SIGNED but this job holds no production key material."
             grep -i 'SHA-256 digest' certs.txt || true
             { echo '- ⚠️ unexpectedly SIGNED — inspect the run'; } >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "gpRelease APK is UNSIGNED, as expected for the build job."
+            echo "${FLAVOR}Release APK is UNSIGNED, as expected for the build job."
             { echo '- ✅ UNSIGNED (as designed; the build job holds no keystore)'; } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # The domain a shipped app's passkey wallets are bound to: the bundle must carry the pinned
-      # one, and not the repository-level variable's, which serves other builds.
-      - name: Check the bundle's passkey domain
+      # The domain a shipped app's passkey wallets are bound to: a gp bundle must carry the pinned
+      # one, and not the repository-level variable's, which serves other builds. vanilla compiles
+      # no passkey domain (tools/passkeys/impl), so its APK must carry neither.
+      - name: Check the build's passkey domain
         env:
           REPOSITORY_PASSKEY_RP_ID: ${{ vars.PASSKEY_RP_ID }}
         run: |
           set -euo pipefail
-          AAB=$(find app/build/outputs/bundle/gpRelease -name '*.aab' | head -1)
-          [ -n "$AAB" ] || { echo "::error::no gpRelease AAB produced"; exit 1; }
-          dex="$RUNNER_TEMP/bundle-dex"
-          unzip -p "$AAB" 'base/dex/*.dex' > "$dex"
-          [ -s "$dex" ] || { echo "::error::no dex in the bundle"; exit 1; }
-          if ! grep -a -q -F "$PASSKEY_RP_ID" "$dex"; then
-            echo "::error::the bundle does not carry the passkey domain $PASSKEY_RP_ID"
-            exit 1
+          dex="$RUNNER_TEMP/build-dex"
+          if [ "$FLAVOR" = gp ]; then
+            OUT=$(find app/build/outputs/bundle/gpRelease -name '*.aab' | head -1)
+            DEX_GLOB='base/dex/*.dex'
+          else
+            OUT=$(find "app/build/outputs/apk/$FLAVOR/release" -name '*.apk' | head -1)
+            DEX_GLOB='classes*.dex'
           fi
-          if [ -n "$REPOSITORY_PASSKEY_RP_ID" ] && [ "$REPOSITORY_PASSKEY_RP_ID" != "$PASSKEY_RP_ID" ] \
-            && grep -a -q -F "$REPOSITORY_PASSKEY_RP_ID" "$dex"; then
-            echo "::error::the bundle carries the repository-level passkey domain as well"
-            exit 1
+          [ -n "$OUT" ] || { echo "::error::no ${FLAVOR}Release output produced"; exit 1; }
+          name=$(basename "$OUT")
+          unzip -p "$OUT" "$DEX_GLOB" > "$dex"
+          [ -s "$dex" ] || { echo "::error::no dex in $name"; exit 1; }
+          if [ "$FLAVOR" = gp ]; then
+            if ! grep -a -q -F "$PASSKEY_RP_ID" "$dex"; then
+              echo "::error::$name does not carry the passkey domain $PASSKEY_RP_ID"
+              exit 1
+            fi
+            if [ -n "$REPOSITORY_PASSKEY_RP_ID" ] && [ "$REPOSITORY_PASSKEY_RP_ID" != "$PASSKEY_RP_ID" ] \
+              && grep -a -q -F "$REPOSITORY_PASSKEY_RP_ID" "$dex"; then
+              echo "::error::$name carries the repository-level passkey domain as well"
+              exit 1
+            fi
+            echo "$name carries the passkey domain $PASSKEY_RP_ID"
+          else
+            for domain in "$PASSKEY_RP_ID" "$REPOSITORY_PASSKEY_RP_ID"; do
+              if [ -n "$domain" ] && grep -a -q -F -e "$domain" "$dex"; then
+                echo "::error::$name carries the passkey domain $domain, but $FLAVOR compiles none"
+                exit 1
+              fi
+            done
+            echo "$name carries no passkey domain, as $FLAVOR compiles none"
           fi
           rm -f "$dex"
-          echo "the bundle carries the passkey domain $PASSKEY_RP_ID"
 
       - uses: google-github-actions/auth@v3
         if: inputs.signing != 'upload-key'
@@ -318,21 +354,28 @@ jobs:
           BUILD_BUCKET: ${{ vars.BUILD_BUCKET }}
         run: |
           set -euo pipefail
-          APK=$(find app/build/outputs/apk/gp/release -name '*.apk' | head -1)
-          AAB=$(find app/build/outputs/bundle/gpRelease -name '*.aab' | head -1)
-          [ -n "$APK" ] || { echo "::error::no gpRelease APK produced"; exit 1; }
-          [ -n "$AAB" ] || { echo "::error::no gpRelease AAB produced"; exit 1; }
+          APK=$(find "app/build/outputs/apk/$FLAVOR/release" -name '*.apk' | head -1)
+          [ -n "$APK" ] || { echo "::error::no ${FLAVOR}Release APK produced"; exit 1; }
+          files=("$APK")
+          if [ "$FLAVOR" = gp ]; then
+            AAB=$(find app/build/outputs/bundle/gpRelease -name '*.aab' | head -1)
+            [ -n "$AAB" ] || { echo "::error::no gpRelease AAB produced"; exit 1; }
+            files+=("$AAB")
+          fi
           PREFIX="android/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/unsigned"
-          for f in "$APK" "$AAB"; do
+          for f in "${files[@]}"; do
             gcloud storage cp --if-generation-match=0 "$f" "gs://${BUILD_BUCKET}/${PREFIX}/$(basename "$f")"
           done
           echo "apk=${PREFIX}/$(basename "$APK")" >> "$GITHUB_OUTPUT"
-          echo "aab=${PREFIX}/$(basename "$AAB")" >> "$GITHUB_OUTPUT"
+          if [ "$FLAVOR" = gp ]; then
+            echo "aab=${PREFIX}/$(basename "$AAB")" >> "$GITHUB_OUTPUT"
+          fi
           {
             echo "### Unsigned build stored privately"
             echo '```'
-            echo "gs://${BUILD_BUCKET}/${PREFIX}/$(basename "$APK")"
-            echo "gs://${BUILD_BUCKET}/${PREFIX}/$(basename "$AAB")"
+            for f in "${files[@]}"; do
+              echo "gs://${BUILD_BUCKET}/${PREFIX}/$(basename "$f")"
+            done
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -388,6 +431,7 @@ jobs:
             echo ""
             echo "- application id: \`$PRODUCTION_APPLICATION_ID\` (devnet lane builds \`io.pcf.polkadotapp.dev\`)"
             echo "- signing input: \`${{ github.event.inputs.signing || 'none' }}\`"
+            echo "- flavor: \`$FLAVOR\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Fails before the signing approval is requested when no production keystore is configured.
