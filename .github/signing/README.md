@@ -23,7 +23,7 @@ listed file that is not UTF-8 text or holds a PEM block.
 | File | What it is |
 |---|---|
 | `production-upload-public-cert.crt` | the app's upload certificate, as Google Play has registered it (SHA-256 `2D:61:57:18:C8:BF:47:34:DF:65:89:80:DF:E1:BA:9B:43:1C:E5:30:95:7D:6F:C0:C1:70:1D:E5:92:1A:05:68`) |
-| `production-nogms-apk-public-cert.crt` | the vanilla APK key's certificate: the signer identity of the APK without Google Play services, made once by `signing: apk-key-certificate` (absent until then, and `sign-apk` refuses to sign) |
+| `production-nogms-apk-public-cert.crt` | the vanilla APK key's certificate: the signer identity of the APK without Google Play services, made once by `signing: apk-key-certificate` (SHA-256 `13:76:4C:26:C2:11:99:C6:5D:78:F4:CE:E8:8B:13:38:5E:D9:25:C7:32:EA:8C:09:AD:BD:22:F2:08:B9:C0:3A`) |
 | `install-kmsp11.sh` | installs the PKCS #11 library the signing jobs use, pinned by sha256 and checked against its release signature |
 | `kmsp11-release-verification-public-key.pub` | the library publisher's public key for that signature, as published with the pinned release |
 | `sign-with-upload-key.sh` | signs a bundle with `jarsigner` through the library, then checks that it verifies and that its one signer is the certificate above |
