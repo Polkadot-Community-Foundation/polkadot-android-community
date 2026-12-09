@@ -19,6 +19,21 @@ These stay for as long as PCF builds this app.
 | PR checks fall back to PCF variables and secrets | `.github/workflows/pr.yml`, `.github/workflows/detekt.yaml` |
 | Crashlytics, Firebase Sessions, Analytics and WebView metrics off on release builds | `app/src/release/AndroidManifest.xml` |
 
+## Feature switches
+
+### Linked devices on in release builds
+
+- **File:** `common/src/main/java/io/paritytech/polkadotapp/common/utils/FeatureFlags.kt`
+- **Change:** `LINKED_DEVICES` is on in every build type. Upstream ties it to `SAFETY_MODE`,
+  which turns it off in release and safetynet builds. It shows Linked devices in Settings,
+  accepts pairing deep links and QR codes (including `dot.li/pair` App Links) and watches SSO
+  events. Device sync, with file sync between the user's own devices, runs only with a paired
+  Polkadot Desktop. Pairing gives the paired host the account's chat private key and root
+  entropy source; both are derived from the recovery phrase, so unlinking does not revoke them.
+- **Upstream still off if:** `git show TAG:common/src/main/java/io/paritytech/polkadotapp/common/utils/FeatureFlags.kt | grep -cE 'LINKED_DEVICES\s*->\s*true'`
+  prints `0`.
+- **Retire when:** upstream turns it on in release builds, or PCF ships release builds without it.
+
 ## App fixes
 
 ### Cross-chain deposits emitted as `Deposited`
