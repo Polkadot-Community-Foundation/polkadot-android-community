@@ -13,9 +13,10 @@ object FeatureFlags {
             FeatureOption.ARBITRARY_PRODUCTS,
             FeatureOption.BROWSE_TAB,
             FeatureOption.ALL_CHAT_EXTENSIONS,
-            FeatureOption.LINKED_DEVICES,
             FeatureOption.PRODUCT_SETTINGS,
             FeatureOption.PERSONHOOD -> fullFeatured
+
+            FeatureOption.LINKED_DEVICES -> true
 
             FeatureOption.TAB_BAR_CONNECTIVITY_INDICATOR -> BuildConfig.TAB_BAR_CONNECTIVITY_INDICATOR
             FeatureOption.COINAGE_DEBUG_FEATURES -> BuildConfig.COINAGE_DEBUG_FEATURES
