@@ -2,9 +2,7 @@ name: Build (Production)
 
 # Builds the production variant (`gpRelease`) on dispatch, or with `flavor: vanilla` the variant
 # without Google Play services (`vanillaRelease`) as an APK. Outputs go only to a private Cloud
-# Storage bucket, since Actions artifacts are public in this repository. Signing runs in its own job
-# behind the `production-distribution` approval; `distribute` sends the signed APK to the internal
-# tester group behind a second approval.
+# Storage bucket, since Actions artifacts are public in this repository.
 #
 # `signing: upload-key` signs the app bundle for Google Play in `sign-upload`, behind the
 # `production-signing` approval, and keeps it out of public artifacts; it is uploaded to Play by
@@ -20,10 +18,10 @@ on:
   workflow_dispatch:
     inputs:
       signing:
-        description: 'none = unsigned artifact (default). production = sign with the release keystore (requires approval). upload-key = sign the bundle for Google Play with the upload key (requires approval). apk-key = sign the vanilla APK with its own key (flavor vanilla, requires approval). apk-key-certificate = make that key''s certificate once, building nothing (flavor vanilla, requires approval).'
+        description: 'none = unsigned artifact (default). upload-key = sign the bundle for Google Play with the upload key (requires approval). apk-key = sign the vanilla APK with its own key (flavor vanilla, requires approval). apk-key-certificate = make that key''s certificate once, building nothing (flavor vanilla, requires approval).'
         type: choice
         default: none
-        options: [none, production, upload-key, apk-key, apk-key-certificate]
+        options: [none, upload-key, apk-key, apk-key-certificate]
       ref:
         description: 'Empty = the dispatched commit. Otherwise a production/* tag, to rebuild a frozen baseline (apk-key: a tag on the production branch). Tags older than upstream v1.0.0-1106 need their own workflow: dispatch on the tag itself.'
         type: string
@@ -37,10 +35,6 @@ on:
         type: choice
         default: gp
         options: [gp, vanilla]
-      distribute:
-        description: 'Send the signed APK to the production Firebase tester group. Requires signing=production.'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -85,7 +79,6 @@ jobs:
           INPUT_REF: ${{ inputs.ref }}
           SIGNING: ${{ inputs.signing }}
           FLAVOR: ${{ inputs.flavor }}
-          DISTRIBUTE: ${{ inputs.distribute }}
           # Byte semantics: the regex ranges below are ASCII whatever the runner's locale.
           LC_ALL: C
         run: |
@@ -93,13 +86,7 @@ jobs:
           # apk-key is the only lane that signs the vanilla APK, and it signs nothing else; every
           # other lane signs gp outputs.
           case "$FLAVOR/$SIGNING" in
-            gp/none | gp/production | gp/upload-key) ;;
-            vanilla/none | vanilla/apk-key)
-              if [ "$DISTRIBUTE" = true ]; then
-                echo "::error::flavor=$FLAVOR is never distributed by this workflow: dispatch with distribute off"
-                exit 1
-              fi
-              ;;
+            gp/none | gp/upload-key | vanilla/none | vanilla/apk-key) ;;
             *)
               echo "::error::signing=$SIGNING cannot be used with flavor=$FLAVOR: apk-key signs the vanilla APK only, and the other signing lanes the gp build only"
               exit 1
@@ -155,8 +142,6 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      apk: ${{ steps.upload.outputs.apk }}
-      aab: ${{ steps.upload.outputs.aab }}
       # signing=upload-key: the unsigned bundle's name for the signing job, and its sha256.
       handoff_aab: ${{ steps.handoff.outputs.object }}
       handoff_aab_sha256: ${{ steps.handoff.outputs.sha256 }}
@@ -530,189 +515,6 @@ jobs:
             echo "- application id: \`$PRODUCTION_APPLICATION_ID\` (devnet lane builds \`io.pcf.polkadotapp.dev\`)"
             echo "- signing input: \`${{ github.event.inputs.signing || 'none' }}\`"
             echo "- flavor: \`$FLAVOR\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  # Fails before the signing approval is requested when no production keystore is configured.
-  preflight:
-    name: Pre-flight (production signing material)
-    if: ${{ github.event.inputs.signing == 'production' }}
-    runs-on: ubuntu-latest
-    environment: production
-    steps:
-      - name: Refuse to request an approval that can only fail
-        env:
-          SIGNING_AVAILABLE: ${{ vars.PRODUCTION_SIGNING_AVAILABLE }}
-        run: |
-          if [ "$SIGNING_AVAILABLE" != "true" ]; then
-            echo "::error::signing=production was requested, but the 'production' environment does \
-          not declare PRODUCTION_SIGNING_AVAILABLE=true. Re-run with signing=none for an unsigned artifact."
-            exit 1
-          fi
-          echo "production signing material is declared available; the approval gate is next."
-
-  # Pauses for the `production-distribution` approval before any key material is read.
-  sign:
-    name: Sign with the production keystore
-    needs: [build, preflight]
-    if: ${{ github.event.inputs.signing == 'production' }}
-    runs-on: ubuntu-latest
-    environment: production-distribution
-    permissions:
-      contents: read
-      id-token: write
-    outputs:
-      apk: ${{ steps.upload_signed.outputs.apk }}
-    steps:
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          # The action defaults to `tools platform-tools`; Google removed `tools`, so the default fails on an SDK cache miss.
-          packages: platform-tools
-
-      - uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
-
-      - uses: google-github-actions/setup-gcloud@v3
-
-      - name: Download the unsigned build from the private bucket
-        env:
-          BUILD_BUCKET: ${{ vars.BUILD_BUCKET }}
-          APK_OBJECT: ${{ needs.build.outputs.apk }}
-          AAB_OBJECT: ${{ needs.build.outputs.aab }}
-        run: |
-          set -euo pipefail
-          [ -n "$BUILD_BUCKET" ] || { echo "::error::BUILD_BUCKET is not set in the production-distribution environment"; exit 1; }
-          mkdir -p unsigned
-          gcloud storage cp "gs://${BUILD_BUCKET}/${APK_OBJECT}" unsigned/
-          gcloud storage cp "gs://${BUILD_BUCKET}/${AAB_OBJECT}" unsigned/
-
-      - name: Require the production key material
-        env:
-          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          STORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASS }}
-          KEY_ALIAS: ${{ secrets.RELEASE_KEYSTORE_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.RELEASE_KEYSTORE_KEY_PASS }}
-        run: |
-          MISSING=""
-          [ -n "$KEYSTORE_B64" ] || MISSING="$MISSING RELEASE_KEYSTORE_BASE64"
-          [ -n "$STORE_PASS" ]   || MISSING="$MISSING RELEASE_KEYSTORE_PASS"
-          [ -n "$KEY_ALIAS" ]    || MISSING="$MISSING RELEASE_KEYSTORE_KEY_ALIAS"
-          [ -n "$KEY_PASS" ]     || MISSING="$MISSING RELEASE_KEYSTORE_KEY_PASS"
-          if [ -n "$MISSING" ]; then
-            echo "::error::signing=production was requested but the 'production-distribution' \
-          environment is missing:$MISSING. Re-run with signing=none to produce an unsigned artifact."
-            exit 1
-          fi
-          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.jks"
-
-      - name: Sign the APK and the AAB
-        env:
-          STORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASS }}
-          KEY_ALIAS: ${{ secrets.RELEASE_KEYSTORE_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.RELEASE_KEYSTORE_KEY_PASS }}
-        run: |
-          BT=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -type d | sort -V | tail -1)
-          APK=$(find unsigned -name '*.apk' | head -1)
-          AAB=$(find unsigned -name '*.aab' | head -1)
-          [ -n "$APK" ] || { echo "::error::no APK in the unsigned artifact"; exit 1; }
-
-          "$BT/zipalign" -p -f 4 "$APK" "${APK%.apk}-aligned.apk"
-          mv "${APK%.apk}-aligned.apk" "$APK"
-          "$BT/apksigner" sign \
-            --ks "$RUNNER_TEMP/release.jks" \
-            --ks-pass env:STORE_PASS \
-            --ks-key-alias "$KEY_ALIAS" \
-            --key-pass env:KEY_PASS \
-            "$APK"
-
-          if [ -n "$AAB" ]; then
-            jarsigner -verbose:false \
-              -keystore "$RUNNER_TEMP/release.jks" \
-              -storepass:env STORE_PASS \
-              -keypass:env KEY_PASS \
-              -sigalg SHA256withRSA -digestalg SHA-256 \
-              "$AAB" "$KEY_ALIAS"
-          fi
-
-      # The certificate fingerprint is public: every copy of the APK carries it.
-      - name: Print the signing certificate and reject the dev key
-        env:
-          DEV_KEYSTORE_B64: ${{ secrets.DEV_KEYSTORE_BASE64 }}
-          DEV_STORE_PASS: ${{ secrets.CI_KEYSTORE_PASS }}
-        run: |
-          BT=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -type d | sort -V | tail -1)
-          APK=$(find unsigned -name '*.apk' | head -1)
-
-          "$BT/apksigner" verify --print-certs "$APK" | tee certs.txt
-          PROD_SHA=$(grep -im1 'certificate SHA-256 digest' certs.txt | awk -F': ' '{print $2}' | tr -d ' ')
-          if [ -z "$PROD_SHA" ]; then
-            echo "::error::signing=production was requested but the APK carries no certificate."
-            exit 1
-          fi
-          {
-            echo "### Production signing certificate"
-            echo '```'
-            echo "SHA-256: $PROD_SHA"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          # Fail loudly if this is actually the DEV keystore wearing a production label.
-          if [ -n "$DEV_KEYSTORE_B64" ]; then
-            echo "$DEV_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/dev.jks"
-            DEV_SHA=$(keytool -list -v -keystore "$RUNNER_TEMP/dev.jks" \
-                        -storepass "$DEV_STORE_PASS" 2>/dev/null \
-                      | grep -im1 'SHA256:' | awk -F'SHA256: ' '{print $2}' | tr -d ' :' | tr 'A-F' 'a-f')
-            NORM_PROD=$(echo "$PROD_SHA" | tr -d ':' | tr 'A-F' 'a-f')
-            if [ -n "$DEV_SHA" ] && [ "$DEV_SHA" = "$NORM_PROD" ]; then
-              echo "::error::signing=production produced an artifact signed with the DEV keystore. \
-          Refusing to pass this off as a production build."
-              exit 1
-            fi
-            echo "Confirmed: the signing certificate is NOT the dev keystore."
-          else
-            echo "::warning::DEV_KEYSTORE_BASE64 is not readable here, so the dev-key comparison was skipped. \
-          Verify the fingerprint above by hand."
-          fi
-
-      - name: Upload the signed build to the private bucket
-        id: upload_signed
-        env:
-          BUILD_BUCKET: ${{ vars.BUILD_BUCKET }}
-        run: |
-          set -euo pipefail
-          PREFIX="android/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/signed"
-          {
-            echo "### Signed build stored privately"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          for f in unsigned/*.apk unsigned/*.aab; do
-            gcloud storage cp --if-generation-match=0 "$f" "gs://${BUILD_BUCKET}/${PREFIX}/$(basename "$f")"
-            echo "gs://${BUILD_BUCKET}/${PREFIX}/$(basename "$f")" >> "$GITHUB_STEP_SUMMARY"
-          done
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          echo "apk=${PREFIX}/$(basename "$(find unsigned -name '*.apk' | head -1)")" >> "$GITHUB_OUTPUT"
-
-      - name: State plainly what happens to this build
-        run: |
-          {
-            if [ "${{ inputs.distribute }}" = "true" ]; then
-              echo "### Handed to the distribute job"
-              echo "The signed build is in a private bucket readable by PCF operators, and \`distribute\`"
-              echo "will send it to the production Firebase tester group once that job's approval clears."
-              echo "No Play upload, no R2 copy, no GitHub Release, no GitHub Actions artifact."
-            else
-              echo "### Nothing was published"
-              echo "The signed build exists only in a private bucket readable by PCF operators. No GitHub"
-              echo "Actions artifact, no Play upload, no Firebase App Distribution, no R2 copy, no GitHub Release."
-            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ---- Upload key: signing=upload-key, production branch only ------------------------------
@@ -1121,11 +923,10 @@ jobs:
           INPUT_REF: ${{ inputs.ref }}
           INPUT_VERSION_CODE: ${{ inputs.version_code }}
           FLAVOR: ${{ inputs.flavor }}
-          DISTRIBUTE: ${{ inputs.distribute }}
         run: |
           if [ "$GITHUB_REF" != refs/heads/production ] || [ -n "$INPUT_REF" ] || [ -n "$INPUT_VERSION_CODE" ] \
-            || [ "$FLAVOR" != vanilla ] || [ "$DISTRIBUTE" = true ]; then
-            echo "::error::signing=apk-key-certificate builds nothing: dispatch on production with flavor=vanilla, ref and version_code empty, and distribute off"
+            || [ "$FLAVOR" != vanilla ]; then
+            echo "::error::signing=apk-key-certificate builds nothing: dispatch on production with flavor=vanilla, and ref and version_code empty"
             exit 1
           fi
 
@@ -1282,8 +1083,8 @@ jobs:
   # Rebuilds of a production/* tag are already tagged.
   tag:
     name: Tag the signed commit
-    needs: [resolve, sign, sign-upload]
-    if: ${{ !cancelled() && inputs.ref == '' && needs.resolve.result == 'success' && (needs.sign.result == 'success' || needs.sign-upload.result == 'success') }}
+    needs: [resolve, sign-upload]
+    if: ${{ !cancelled() && inputs.ref == '' && needs.resolve.result == 'success' && needs.sign-upload.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1306,85 +1107,3 @@ jobs:
           git tag -a "$TAG" "$SHA" -m "Android production build ${GITHUB_RUN_NUMBER} (run ${GITHUB_RUN_ID}), signed"
           git push origin "refs/tags/$TAG"
           echo "### Tagged \`$TAG\` at ${SHA:0:8}" >> "$GITHUB_STEP_SUMMARY"
-
-  # Sends the signed APK to the internal tester group, behind a second approval.
-  distribute:
-    name: Distribute to the internal production tester group
-    needs: sign
-    if: ${{ inputs.distribute && github.event.inputs.signing == 'production' }}
-    runs-on: ubuntu-latest
-    environment:
-      name: production-internal-tester-distribution
-      url: https://console.firebase.google.com/project/polkadot-community-foundation/appdistribution
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Require the production distribution configuration
-        env:
-          FIREBASE_APP_ID_ANDROID_PROD: ${{ vars.FIREBASE_APP_ID_ANDROID_PROD }}
-          FIREBASE_TESTER_GROUPS_PROD: ${{ vars.FIREBASE_TESTER_GROUPS_PROD }}
-          BUILD_BUCKET: ${{ vars.BUILD_BUCKET }}
-          APK_OBJECT: ${{ needs.sign.outputs.apk }}
-        run: |
-          set -euo pipefail
-          fail=0
-          for name in FIREBASE_APP_ID_ANDROID_PROD FIREBASE_TESTER_GROUPS_PROD BUILD_BUCKET; do
-            if [ -z "${!name}" ]; then
-              echo "::error::$name is not set on the 'production-internal-tester-distribution' environment."
-              fail=1
-            fi
-          done
-          if [ -z "$APK_OBJECT" ]; then
-            echo "::error::the sign job did not report a signed APK object."
-            fail=1
-          fi
-          [ "$fail" -eq 0 ] || exit 1
-          echo "Distributing to group(s): $FIREBASE_TESTER_GROUPS_PROD"
-
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: scripts/ci
-          sparse-checkout-cone-mode: false
-
-      - uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
-
-      - uses: google-github-actions/setup-gcloud@v3
-
-      - name: Fetch the signed APK from the private bucket
-        env:
-          BUILD_BUCKET: ${{ vars.BUILD_BUCKET }}
-          APK_OBJECT: ${{ needs.sign.outputs.apk }}
-        run: |
-          set -euo pipefail
-          mkdir -p signed
-          gcloud storage cp "gs://${BUILD_BUCKET}/${APK_OBJECT}" signed/
-
-      - name: Compose App Distribution release notes
-        id: notes
-        env:
-          BUILT_REF: ${{ github.event.inputs.ref || github.ref_name }}
-          VERSION_CODE: ${{ inputs.version_code || github.run_number }}
-        run: |
-          set -euo pipefail
-          APK=$(find signed -name '*.apk' | head -1)
-          [ -n "$APK" ] || { echo "::error::no APK downloaded from the private bucket"; exit 1; }
-          echo "apk=$APK" >> "$GITHUB_OUTPUT"
-          NOTES="$RUNNER_TEMP/release-notes.txt"
-          {
-            echo "Polkadot app PRODUCTION build (Android), versionCode ${VERSION_CODE}."
-            echo
-            echo "Built from ${BUILT_REF}. Signed with the production release key."
-          } > "$NOTES"
-          echo "notes=$NOTES" >> "$GITHUB_OUTPUT"
-
-      - name: Distribute the signed APK to the internal production tester group
-        run: |
-          scripts/ci/firebase-app-distribution.sh \
-            "${{ steps.notes.outputs.apk }}" \
-            "${{ vars.FIREBASE_APP_ID_ANDROID_PROD }}" \
-            "${{ vars.FIREBASE_TESTER_GROUPS_PROD }}" \
-            "${{ steps.notes.outputs.notes }}"
