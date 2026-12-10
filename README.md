@@ -164,7 +164,6 @@ Polkadot Android is a self-custodial superapp: your keys are created on your pho
 
 - It does **not** act as a custodian of your keys or your money — the keys are stored only on your device, and nobody (including the developers) can freeze, recover, or move your funds. If you lose your device and have no cloud/written backup, the associated accounts are gone.
 - It does **not** route your chats and calls through company messaging servers — messages travel through the public chain, calls go peer-to-peer.
-- It is **not** a production-hardened product — treat it as a reference implementation.
 
 ### Centralised dependencies
 
