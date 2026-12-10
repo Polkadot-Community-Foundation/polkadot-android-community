@@ -152,11 +152,9 @@ jobs:
       - name: Require the private output configuration
         env:
           SIGNING: ${{ inputs.signing }}
-          BUILD_BUCKET: ${{ vars.BUILD_BUCKET }}
-          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
           ANDROID_BUILD_BUCKET: ${{ secrets.ANDROID_BUILD_BUCKET }}
           ANDROID_BUILD_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.ANDROID_BUILD_WORKLOAD_IDENTITY_PROVIDER }}
+          ANDROID_INTERNAL_BUILD_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.ANDROID_INTERNAL_BUILD_WORKLOAD_IDENTITY_PROVIDER }}
         run: |
           missing=0
           if [ "$SIGNING" = upload-key ]; then
@@ -166,7 +164,7 @@ jobs:
               missing=1
             fi
           else
-            names="BUILD_BUCKET GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT"
+            names="ANDROID_BUILD_BUCKET ANDROID_INTERNAL_BUILD_WORKLOAD_IDENTITY_PROVIDER"
           fi
           for name in $names; do
             if [ -z "${!name}" ]; then
@@ -348,43 +346,67 @@ jobs:
           rm -f "$dex"
           echo "the $VARIANT build carries the passkey domain $PASSKEY_RP_ID"
 
-      - uses: google-github-actions/auth@v3
+      # The upload script comes from the dispatched commit, not from the commit built, which can be
+      # an older tag. actions/checkout reuses what is already at its path and follows symlinks, so
+      # the commit built must not have put anything there.
+      - name: Require an empty place for the dispatched commit's upload script
         if: inputs.signing != 'upload-key'
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+        run: |
+          if [ -e dispatched ] || [ -L dispatched ]; then
+            echo "::error::dispatched exists in the workspace before the dispatched commit's upload script is checked out"
+            exit 1
+          fi
 
-      - uses: google-github-actions/setup-gcloud@v3
+      - name: Check out the dispatched commit's upload script
         if: inputs.signing != 'upload-key'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          path: dispatched
+          sparse-checkout: .github/signing
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      # The .internal build's own identity, which may only add objects under
+      # android-internal/unsigned/ in the production hand-off bucket. Only the next step gets the
+      # credentials file, and removes it when done.
+      - name: Authenticate for the private bucket
+        id: internal_auth
+        if: inputs.signing != 'upload-key'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.ANDROID_INTERNAL_BUILD_WORKLOAD_IDENTITY_PROVIDER }}
+          export_environment_variables: false
 
       - name: Upload the unsigned build to the private bucket
         id: upload
         if: inputs.signing != 'upload-key'
         env:
-          BUILD_BUCKET: ${{ vars.BUILD_BUCKET }}
+          BUCKET: ${{ secrets.ANDROID_BUILD_BUCKET }}
+          CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: ${{ steps.internal_auth.outputs.credentials_file_path }}
+          CLOUDSDK_CORE_DISABLE_PROMPTS: '1'
+          LC_ALL: C
         run: |
           set -euo pipefail
-          APK=$(find "$APK_DIR" -name '*.apk' | head -1)
-          [ -n "$APK" ] || { echo "::error::no $VARIANT APK produced"; exit 1; }
-          PREFIX="android/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/unsigned"
-          FILES=("$APK")
-          # The internal build is sideloaded, so it has no bundle.
-          if [ "$VARIANT" = gpRelease ]; then
-            AAB=$(find app/build/outputs/bundle/gpRelease -name '*.aab' | head -1)
-            [ -n "$AAB" ] || { echo "::error::no gpRelease AAB produced"; exit 1; }
-            FILES+=("$AAB")
-            echo "aab=${PREFIX}/$(basename "$AAB")" >> "$GITHUB_OUTPUT"
-          fi
-          for f in "${FILES[@]}"; do
-            gcloud storage cp --if-generation-match=0 "$f" "gs://${BUILD_BUCKET}/${PREFIX}/$(basename "$f")"
-          done
-          echo "apk=${PREFIX}/$(basename "$APK")" >> "$GITHUB_OUTPUT"
+          trap 'rm -f -- "$CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"' EXIT
+          [ "$VARIANT" = gpInternal ] || { echo "::error::this branch stores the gpInternal build only"; exit 1; }
+          mapfile -t apks < <(find "$APK_DIR" -name '*.apk')
+          [ "${#apks[@]}" -eq 1 ] || { echo "::error::expected one $VARIANT APK, found ${#apks[@]}"; exit 1; }
+          APK="${apks[0]}"
+          name="$(basename "$APK")"
+          [[ "$name" =~ ^[A-Za-z0-9._-]+\.apk$ ]] || { echo "::error::unexpected APK name"; exit 1; }
+          object="android-internal/unsigned/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/${name}"
+          sha256="$(sha256sum "$APK" | cut -d' ' -f1)"
+          dispatched/.github/signing/gcs-create-object.sh "$BUCKET" "$object" "$APK"
+          echo "apk=${object}" >> "$GITHUB_OUTPUT"
+          # In the log as well as the summary: whoever signs the APK outside CI checks the download
+          # against this line.
+          echo "stored ${object} sha256 ${sha256}"
           {
             echo "### Unsigned build stored privately"
             echo '```'
-            for f in "${FILES[@]}"; do
-              echo "gs://${BUILD_BUCKET}/${PREFIX}/$(basename "$f")"
-            done
+            echo "${object}"
+            echo "sha256 ${sha256}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
