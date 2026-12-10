@@ -1,8 +1,3 @@
-> [!WARNING]
-> This is an experimental proof-of-concept: a prototype and reference implementation developed and published by Parity. This open source code is provided for research, experimentation, and developer education only. It has not been audited, is actively experimental, and may contain bugs, vulnerabilities, or incomplete features. The app is a self-custodial wallet that can hold real assets — use at your own risk and obtain legal advice as appropriate — DYOR.
->
-> Parity does not deploy or operate this code and does not run any service behind it; it may update the code based on community feedback. If you experience problems with an app that was built from or distributed using this code, contact the party who built and distributed it, not Parity.
-
 <div align="center">
 
 # Polkadot Android
@@ -160,7 +155,6 @@ Polkadot Android is a self-custodial superapp: your keys are created on your pho
 
 - It does **not** act as a custodian of your keys or your money — the keys are stored only on your device, and nobody (including the developers) can freeze, recover, or move your funds. If you lose your device and have no cloud/written backup, the associated accounts are gone.
 - It does **not** route your chats and calls through company messaging servers — messages travel through the public chain, calls go peer-to-peer.
-- It is **not** a production-hardened product — treat it as a reference implementation (see the warning at the top).
 
 ### Centralised dependencies
 
@@ -185,12 +179,12 @@ Issues and pull requests are welcome. Read [CONTRIBUTING.md](./CONTRIBUTING.md) 
 
 If you build and distribute an app from this code, you are responsible for:
 
-- Reviewing the code yourself — this repository is a reference, not a hardened production build.
+- Reviewing the code yourself.
 - Checking that the dependencies are up to date and free of known vulnerabilities.
 - Securing your own fork and build environment (keys, secrets, network configuration) and the services you point the app at.
 - Deciding when to pick up new commits; security fixes land on `main` only and older revisions are not backported.
 
-Report vulnerabilities responsibly following [Parity's security policy](https://github.com/paritytech/.github/blob/main/SECURITY.md) — do not open public issues for security reports. For Parity's disclosure process and Bug Bounty programme, see [parity.io/bug-bounty](https://parity.io/bug-bounty). This proof-of-concept is maintained on a best-effort basis: reports are welcome, but there is no commitment to a fix or a timeline.
+Report vulnerabilities responsibly following [Parity's security policy](https://github.com/paritytech/.github/blob/main/SECURITY.md) — do not open public issues for security reports. For Parity's disclosure process and Bug Bounty programme, see [parity.io/bug-bounty](https://parity.io/bug-bounty).
 
 ## License
 

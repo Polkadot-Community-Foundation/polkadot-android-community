@@ -18,6 +18,7 @@ These stay for as long as PCF builds this app.
 | Upstream publishing workflows reduced to manual dispatch | `.github/workflows/firebase_debug_distribution.yml`, `firebase_release_distribution.yml`, `nightly_release.yaml`, `genesis_hash_monitor.yml` |
 | PR checks fall back to PCF variables and secrets | `.github/workflows/pr.yml`, `.github/workflows/detekt.yaml` |
 | Crashlytics, Firebase Sessions, Analytics and WebView metrics off on release builds | `app/src/release/AndroidManifest.xml` |
+| Upstream wording that the app is a prototype or not production ready removed from the docs | `README.md`, `.github/CI.md` |
 
 ## Feature switches
 
