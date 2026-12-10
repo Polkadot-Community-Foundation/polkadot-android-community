@@ -351,6 +351,7 @@
     <string name="send_payment_search_placeholder">Enter a username</string>
     <string name="send_payment_to">To:</string>
     <string name="send_payment_open_chat_message">Start a chat with this person before you send them a payment</string>
+    <string name="send_payment_recipient_left_chat">Left the chat</string>
     <string name="send_payment_send_to_yourself">Send to yourself</string>
     <string name="send_payment_send_to_yourself_description">Bank account or crypto wallet</string>
 
@@ -365,6 +366,7 @@
     <string name="send_error_settlement_timeout">The recipient didn\'t confirm the payment in time. Your money is still yours. Try again later.</string>
     <string name="send_error_not_enough_funds">That\'s more than your available balance. Enter a smaller amount.</string>
     <string name="send_error_balance_unavailable">Couldn\'t check your balance. Try again.</string>
+    <string name="send_error_recipient_left_chat">The recipient left the chat</string>
 
     <string name="common_relative_time_now">Now</string>
     <string name="common_relative_time_today">Today</string>
@@ -677,6 +679,33 @@
     <string name="chat_search_recent_menu_remove">Remove from recents</string>
     <string name="chat_search_error_message">Search didn\'t work. Try again.</string>
 
+    <string name="share_to_chat_section_header">SEND TO</string>
+    <string name="share_to_chat_no_chats_title">No chats to send to yet</string>
+    <string name="share_to_chat_no_chats_message">Photos and videos can go to a chat once its chat request is accepted.</string>
+    <string name="share_to_chat_confirmation_title">Send to</string>
+    <string name="share_to_chat_search_placeholder">Search chats</string>
+    <string name="share_to_chat_media_sent">Sent</string>
+    <string name="share_to_chat_media_not_sent">Not sent</string>
+    <string name="share_to_chat_notice_recipient_unavailable">You can\'t send photos or videos to this chat right now.</string>
+    <plurals name="share_to_chat_notice_unsupported">
+        <item quantity="one">%d item isn\'t a photo or video and won\'t be sent.</item>
+        <item quantity="other">%d items aren\'t photos or videos and won\'t be sent.</item>
+    </plurals>
+    <plurals name="share_to_chat_notice_unreadable">
+        <item quantity="one">%d item couldn\'t be opened and won\'t be sent.</item>
+        <item quantity="other">%d items couldn\'t be opened and won\'t be sent.</item>
+    </plurals>
+    <plurals name="share_to_chat_notice_too_large">
+        <item quantity="one">%1$d item is over %2$d MB and won\'t be sent.</item>
+        <item quantity="other">%1$d items are over %2$d MB and won\'t be sent.</item>
+    </plurals>
+    <plurals name="share_to_chat_notice_send_failed">
+        <item quantity="one">%d item failed to send. Tap Retry to send it again.</item>
+        <item quantity="other">%d items failed to send. Tap Retry to send them again.</item>
+    </plurals>
+    <string name="share_to_chat_error_no_account">Set up your account first to share photos and videos.</string>
+    <string name="share_to_chat_error_nothing_to_share">There was nothing to share. Try sharing the photo or video again.</string>
+
     <string name="search_section_recent">RECENT</string>
     <string name="search_section_contacts">CONTACTS</string>
     <string name="search_section_all_users">ALL USERS</string>
@@ -912,7 +941,8 @@
     <string name="chat_identity_signing_consent_body">All private slots are taken. You can send with your username instead: the chat stays end-to-end encrypted, but some activity, like when you send messages, may be linked to your username. If you don\'t, waiting messages won\'t be sent.</string>
     <string name="chat_identity_signing_consent_allow">Use username</string>
     <string name="chat_identity_signing_consent_decline">Don\'t send</string>
-    <string name="chat_leave_chat_confirmation">Are you sure you want to leave\nthe chat with %1$s?</string>
+    <string name="chat_leave_chat_confirmation">Are you sure you want to leave\nthe chat with %1$s?\nPayments you sent that haven\'t been claimed can\'t be reclaimed after you leave.</string>
+    <string name="chat_leave_chat_confirm_button">Leave</string>
     <string name="chat_block_user_question">Block %1$s?</string>
     <string name="chat_block_user_confirmation">They won\'t be able to send you a message request or call you.</string>
     <string name="common_block">Block</string>
