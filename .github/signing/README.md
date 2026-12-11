@@ -49,6 +49,18 @@ once chosen, in a reviewed change of its own. While `PLAY_UPLOAD_NOTE` is set, t
 signing only: every upload-key run's summary says "sign-only, not for Play upload", and such a
 bundle is not to be uploaded to any Play track.
 
+The `tag` job then tags the built commit with the dated `production/*` tag and
+`play/<versionName>-<versionCode>`. Those tags never move, so a later run with a versionCode already
+tagged under `play/` is refused before it builds. If only `tag` fails, do not dispatch again, which
+would sign that versionCode a second time: for a transient error use "Re-run failed jobs", which tags
+the build already signed; if the push was refused, check whether the tag exists, and otherwise have
+a repository admin tag the run's commit by hand.
+
+Signing runs queue one at a time per lane (`upload-key`, `apk-key`), whatever their `ref`, so a
+versionCode cannot pass the check in two runs at once. GitHub keeps one waiting run per queue: a
+further dispatch cancels the waiting one, and a run left waiting for its approval holds up its lane
+until it is approved, rejected or cancelled.
+
 Before approving `sign-upload`, check that the run was dispatched by you on `production`, that the
 commit in the build job's summary is the one you expect (with `.github/workflows/build-production.yml`
 and `.github/signing/` the reviewed ones), and that this is the run's first attempt: a re-run
@@ -72,8 +84,10 @@ and hands it to a separate job, `sign-apk`, which runs only after the `productio
 environment's approval. It aligns the APK (native libraries on 16 KiB pages), signs it with its own
 EC P-256 key (APK Signature Scheme v2 and v3; the app's minSdk needs no v1), checks the result, and
 stores the signed APK in the private bucket
-under `android-nogms/signed/<run>-<attempt>/`. Nothing is published or tagged: the APK is released
-by hand.
+under `android-nogms/signed/<run>-<attempt>/`. Nothing is published: the APK is released by hand.
+The `tag` job tags the commit it was built from `nogms/<versionName>-<versionCode>`; as for `play/`,
+a versionCode already tagged is refused before it builds, and a failed `tag` alone is re-run, not
+dispatched again.
 
 ### The certificate
 
