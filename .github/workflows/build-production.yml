@@ -23,7 +23,7 @@ on:
         default: none
         options: [none, upload-key, apk-key, apk-key-certificate]
       ref:
-        description: 'Empty = the dispatched commit. Otherwise a production/* tag, to rebuild a frozen baseline (apk-key: a tag on the production branch). Tags older than upstream v1.0.0-1106 need their own workflow: dispatch on the tag itself.'
+        description: 'Empty = the dispatched commit. Otherwise a production/* tag, to rebuild a frozen baseline (apk-key: a tag on the production branch). Always dispatched on the production branch.'
         type: string
         default: ''
       version_code:
@@ -92,23 +92,17 @@ jobs:
               exit 1
               ;;
           esac
-          case "$GITHUB_REF" in
-            refs/heads/production | refs/tags/production/*) ;;
-            *)
-              echo "::error::production builds run only when dispatched on the production branch or a production/* tag"
-              exit 1
-              ;;
-          esac
+          # Every lane writes to the private bucket through an identity federation that admits runs
+          # of the production branch's workflow only. A tag to rebuild goes in ref; sign-apk checks
+          # that it is on the production branch.
+          if [ "$GITHUB_REF" != refs/heads/production ]; then
+            echo "::error::production builds run only when dispatched on the production branch: put a production/* tag to rebuild in ref"
+            exit 1
+          fi
           # A bundle for Play is built from the head of the production branch, never a tag or an
           # older commit.
           if [ "$SIGNING" = upload-key ] && { [ "$GITHUB_REF" != refs/heads/production ] || [ -n "$INPUT_REF" ]; }; then
             echo "::error::signing=upload-key builds the head of the production branch only: dispatch on production, with ref empty"
-            exit 1
-          fi
-          # The signer's identity federation admits runs of the production branch's workflow only.
-          # A tag to rebuild goes in ref; sign-apk checks that it is on the production branch.
-          if [ "$SIGNING" = apk-key ] && [ "$GITHUB_REF" != refs/heads/production ]; then
-            echo "::error::signing=apk-key runs only when dispatched on the production branch: put a production/* tag to rebuild in ref"
             exit 1
           fi
           if [ -z "$INPUT_REF" ]; then
@@ -158,25 +152,17 @@ jobs:
       - name: Require the private output configuration
         env:
           SIGNING: ${{ inputs.signing }}
-          BUILD_BUCKET: ${{ vars.BUILD_BUCKET }}
-          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
           ANDROID_BUILD_BUCKET: ${{ secrets.ANDROID_BUILD_BUCKET }}
           ANDROID_BUILD_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.ANDROID_BUILD_WORKLOAD_IDENTITY_PROVIDER }}
         run: |
           missing=0
           if [ "$SIGNING" = upload-key ]; then
-            names="ANDROID_BUILD_BUCKET ANDROID_BUILD_WORKLOAD_IDENTITY_PROVIDER"
             if [ -z "$PLAY_PASSKEY_RP_ID" ] || [ "$PLAY_PASSKEY_RP_ID" != "$PASSKEY_RP_ID" ]; then
               echo "::error::signing=upload-key: the passkey domain for Play is not set, or is not the one this build pins ($PASSKEY_RP_ID)"
               missing=1
             fi
-          elif [ "$SIGNING" = apk-key ]; then
-            names="ANDROID_BUILD_BUCKET ANDROID_BUILD_WORKLOAD_IDENTITY_PROVIDER"
-          else
-            names="BUILD_BUCKET GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT"
           fi
-          for name in $names; do
+          for name in ANDROID_BUILD_BUCKET ANDROID_BUILD_WORKLOAD_IDENTITY_PROVIDER; do
             if [ -z "${!name}" ]; then
               echo "::error::$name is not set in the production environment; refusing to build without a private output"
               missing=1
@@ -364,54 +350,13 @@ jobs:
           fi
           rm -f "$dex"
 
-      - uses: google-github-actions/auth@v3
-        if: inputs.signing != 'upload-key' && inputs.signing != 'apk-key'
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
-
-      - uses: google-github-actions/setup-gcloud@v3
-        if: inputs.signing != 'upload-key' && inputs.signing != 'apk-key'
-
-      - name: Upload the unsigned build to the private bucket
-        id: upload
-        if: inputs.signing != 'upload-key' && inputs.signing != 'apk-key'
-        env:
-          BUILD_BUCKET: ${{ vars.BUILD_BUCKET }}
-        run: |
-          set -euo pipefail
-          APK=$(find "app/build/outputs/apk/$FLAVOR/release" -name '*.apk' | head -1)
-          [ -n "$APK" ] || { echo "::error::no ${FLAVOR}Release APK produced"; exit 1; }
-          files=("$APK")
-          if [ "$FLAVOR" = gp ]; then
-            AAB=$(find app/build/outputs/bundle/gpRelease -name '*.aab' | head -1)
-            [ -n "$AAB" ] || { echo "::error::no gpRelease AAB produced"; exit 1; }
-            files+=("$AAB")
-          fi
-          PREFIX="android/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/unsigned"
-          for f in "${files[@]}"; do
-            gcloud storage cp --if-generation-match=0 "$f" "gs://${BUILD_BUCKET}/${PREFIX}/$(basename "$f")"
-          done
-          echo "apk=${PREFIX}/$(basename "$APK")" >> "$GITHUB_OUTPUT"
-          if [ "$FLAVOR" = gp ]; then
-            echo "aab=${PREFIX}/$(basename "$AAB")" >> "$GITHUB_OUTPUT"
-          fi
-          {
-            echo "### Unsigned build stored privately"
-            echo '```'
-            for f in "${files[@]}"; do
-              echo "gs://${BUILD_BUCKET}/${PREFIX}/$(basename "$f")"
-            done
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
       # The hand-off script comes from the dispatched commit, as the signing jobs' scripts do, not
       # from the commit built, which can be an older tag. actions/checkout places it under the
       # workspace only.
       # actions/checkout reuses what is already at its path and follows symlinks, so the commit
       # built must not have put anything there.
       - name: Require an empty place for the dispatched commit's signing scripts
-        if: inputs.signing == 'apk-key'
+        if: inputs.signing == 'apk-key' || inputs.signing == 'none'
         run: |
           if [ -e dispatched ] || [ -L dispatched ]; then
             echo "::error::dispatched exists in the workspace before the dispatched commit's signing scripts are checked out"
@@ -419,7 +364,7 @@ jobs:
           fi
 
       - name: Check out the dispatched commit's signing scripts
-        if: inputs.signing == 'apk-key'
+        if: inputs.signing == 'apk-key' || inputs.signing == 'none'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
@@ -432,7 +377,7 @@ jobs:
       # credentials file, and removes it when done.
       - name: Authenticate for the hand-off
         id: handoff_auth
-        if: inputs.signing == 'upload-key' || inputs.signing == 'apk-key'
+        if: inputs.signing == 'upload-key' || inputs.signing == 'apk-key' || inputs.signing == 'none'
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ secrets.ANDROID_BUILD_WORKLOAD_IDENTITY_PROVIDER }}
@@ -504,6 +449,41 @@ jobs:
             echo "sha256 ${sha256}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # signing=none: the unsigned outputs go to the same bucket, under the lane's unsigned prefix,
+      # for the bucket's readers. No signing job runs, so nothing else reads them.
+      - name: Store the unsigned build in the private bucket
+        if: inputs.signing == 'none'
+        env:
+          BUCKET: ${{ secrets.ANDROID_BUILD_BUCKET }}
+          CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: ${{ steps.handoff_auth.outputs.credentials_file_path }}
+          CLOUDSDK_CORE_DISABLE_PROMPTS: '1'
+          LC_ALL: C
+        run: |
+          set -euo pipefail
+          trap 'rm -f -- "$CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"' EXIT
+          mapfile -t files < <(find "app/build/outputs/apk/$FLAVOR/release" -name '*.apk')
+          [ "${#files[@]}" -eq 1 ] || { echo "::error::expected one ${FLAVOR}Release APK, found ${#files[@]}"; exit 1; }
+          if [ "$FLAVOR" = gp ]; then
+            prefix="android/unsigned"
+            mapfile -t bundles < <(find app/build/outputs/bundle/gpRelease -name '*.aab')
+            [ "${#bundles[@]}" -eq 1 ] || { echo "::error::expected one gpRelease AAB, found ${#bundles[@]}"; exit 1; }
+            files+=("${bundles[0]}")
+          else
+            prefix="android-nogms/unsigned"
+          fi
+          {
+            echo "### Unsigned build stored privately"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          for f in "${files[@]}"; do
+            name="$(basename "$f")"
+            [[ "$name" =~ ^[A-Za-z0-9._-]+\.(apk|aab)$ ]] || { echo "::error::unexpected output name"; exit 1; }
+            object="${prefix}/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/${name}"
+            dispatched/.github/signing/gcs-create-object.sh "$BUCKET" "$object" "$f"
+            echo "${object} sha256 $(sha256sum "$f" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+          done
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: State plainly that nothing was published
         run: |
