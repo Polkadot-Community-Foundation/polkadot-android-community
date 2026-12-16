@@ -123,23 +123,23 @@ class RendererLossRecoveryTest : BaseIntegrationTest() {
             }
         }
 
-        private val PRODUCT = ProductId.parse("recovery.paseo").getOrThrow()
+        private val PRODUCT = ProductId.parse("recovery.testnet").getOrThrow()
         private const val ORIGIN = "http://localhost"
         private const val PAGE_URL = "$ORIGIN/"
         private val CONFIG = HostRuntimeConfig(
             hostName = "Renderer loss test",
-            stack = TrUAPIStack.PREVIEWNET.bundled(InstrumentationRegistry.getInstrumentation().targetContext),
+            stack = TrUAPIStack.bundled(InstrumentationRegistry.getInstrumentation().targetContext),
             databaseDirectory = createTempDirectory("truapi").toString(),
         )
 
-        // Reading the client is what dials the host, so each fresh page reports its own connection.
+        // Subscribing to frames is what dials the host, so each fresh page reports its own connection.
         private const val PAGE = """
             <!doctype html><html><script>
-            const host = window.__HOST_API_CLIENT__;
+            const host = window.__HOST_API_TRANSPORT__;
             host.subscribeConnectionStatus(status => {
               if (status === 'connected') report.status(status + ' ' + location.pathname);
             });
-            host.client;
+            host.subscribe(() => {});
             </script></html>
         """
     }
