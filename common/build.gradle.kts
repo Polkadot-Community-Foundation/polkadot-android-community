@@ -124,7 +124,7 @@ dependencies {
 apply(from = rootProject.file("gradle/truapi-unit-tests.gradle.kts"))
 
 // The core checkout's `stacks/`, where each build config sits beside the descriptor copy it names.
-val coreStacksDir: File = rootProject.file("../../stacks")
+val coreStacksDir: File = File(project(":bindings:truapi-host").extra["truapiSourceDir"] as File, "stacks")
 
 tasks.withType<Test>().configureEach {
     // The deeplink tests read the share hosts of every config's stack, so a refreshed stack reruns them.

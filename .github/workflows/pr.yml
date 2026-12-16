@@ -45,8 +45,14 @@ jobs:
           GOOGLE_PROJECT_ID: ${{ secrets.GOOGLE_PROJECT_ID }}
           NIGHTLY_FUNDING_MNEMONIC: ${{ secrets.DEV_FUNDING_MNEMONIC }}
         # testDevUnitTest of :feature:transactions:impl runs with the funding secret set above, and proves
-        # that the dev build type still compiles no funding mnemonic.
-        run: ./gradlew testGpDebugUnitTest testGpReleaseUnitTest testDebugUnitTest testReleaseUnitTest :feature:transactions:impl:testDevUnitTest --no-daemon --stacktrace
+        # that the dev build type still compiles no funding mnemonic. The release and dev unit tests read
+        # their build type's stack, which gradle.properties sets for neither.
+        run: >-
+          ./gradlew testGpDebugUnitTest testGpReleaseUnitTest testDebugUnitTest testReleaseUnitTest
+          :feature:transactions:impl:testDevUnitTest
+          -Ptruapi.stackBuildConfig.release=stacks/release.build.json
+          "-Ptruapi.stackBuildConfig.dev=$GITHUB_WORKSPACE/stacks/pcf-devnet.build.json"
+          --no-daemon --stacktrace
 
   build:
     name: Run build

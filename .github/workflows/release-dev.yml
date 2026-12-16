@@ -236,10 +236,13 @@ jobs:
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
           SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+        # The dev build ships the PCF devnet stack. Its build config lives in this repository, and a
+        # relative path would resolve against the core checkout, so it is passed as an absolute path.
         run: |
           TASKS=""
           for F in $FLAVORS; do TASKS="$TASKS assemble${F^}Dev"; done
-          ./gradlew $TASKS --no-daemon --stacktrace
+          ./gradlew $TASKS "-Ptruapi.stackBuildConfig.dev=$GITHUB_WORKSPACE/stacks/pcf-devnet.build.json" \
+            --no-daemon --stacktrace
 
       # The stripped core carries no version string, so tie each shipped
       # libtruapi.so to the pinned checkout's build output and that checkout's
