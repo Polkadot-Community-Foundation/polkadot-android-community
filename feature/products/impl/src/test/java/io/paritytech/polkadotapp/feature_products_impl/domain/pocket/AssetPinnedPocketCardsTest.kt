@@ -2,7 +2,6 @@ package io.paritytech.polkadotapp.feature_products_impl.domain.pocket
 
 import android.content.Context
 import android.content.res.AssetManager
-import io.paritytech.polkadotapp.common.data.network.TestnetEnvironment
 import io.paritytech.polkadotapp.feature_dotns_api.domain.DotNsTld
 import io.paritytech.polkadotapp.feature_products_api.domain.pocket.PocketCardId
 import io.paritytech.polkadotapp.feature_products_api.domain.pocket.PocketCardKey
@@ -14,11 +13,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
-import uniffi.truapi.PinnedPocketCard
 import uniffi.truapi.ProductId
 import uniffi.truapi.RendererNode
 import java.io.File
@@ -34,22 +31,11 @@ class AssetPinnedPocketCardsTest {
 
     private val humanityKey = PocketCardKey(ReservedProductIds.personhood(tld), PocketCardId("humanity"))
 
-    private fun pinnedCards(environment: TestnetEnvironment = TestnetEnvironment.TESTNET): AssetPinnedPocketCards {
+    private fun pinnedCards(): AssetPinnedPocketCards {
         whenever(context.assets).thenReturn(assets)
         whenever(assets.open("pocket/humanity.json")).thenReturn(bundledHumanityFace.inputStream())
-        whenever(context.getString(anyInt())).thenReturn("Humanity")
 
-        return AssetPinnedPocketCards(context, environment)
-    }
-
-    // Balance and Scarcity were dropped: the products behind them publish no Pocket cards, so pinning
-    // them left two placeholder cards that duplicated the host's own native ones.
-    @Test
-    fun `the host pins Humanity alone, on the personhood product`() {
-        assertEquals(
-            listOf(PinnedPocketCard(ReservedProductIds.personhood(tld), "humanity", "Humanity")),
-            pinnedCards().cards(tld),
-        )
+        return AssetPinnedPocketCards(context)
     }
 
     @Test
@@ -63,7 +49,7 @@ class AssetPinnedPocketCardsTest {
         whenever(context.assets).thenReturn(assets)
         whenever(assets.list("pocket")).thenReturn(File("src/main/assets/pocket").list())
 
-        return AssetPinnedPocketCards(context, TestnetEnvironment.TESTNET)
+        return AssetPinnedPocketCards(context)
     }
 
     // A missing file is a hole in the card at first launch, which nothing else would notice.
@@ -118,10 +104,5 @@ class AssetPinnedPocketCardsTest {
         assertEquals(humanityKey, cards.pinned(humanityKey)?.card?.key)
         assertNull(cards.pinned(PocketCardKey(ProductId.parse("game.testnet").getOrThrow(), PocketCardId("humanity"))))
         assertNull(cards.pinned(PocketCardKey(ReservedProductIds.personhood(tld), PocketCardId("loyalty"))))
-    }
-
-    @Test
-    fun `the PCF devnet pins no card, having no personhood product`() {
-        assertTrue(pinnedCards(TestnetEnvironment.DEV).cards(tld).isEmpty())
     }
 }

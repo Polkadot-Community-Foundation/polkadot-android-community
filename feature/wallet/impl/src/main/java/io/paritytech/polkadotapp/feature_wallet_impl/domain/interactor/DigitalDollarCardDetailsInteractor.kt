@@ -2,20 +2,13 @@ package io.paritytech.polkadotapp.feature_wallet_impl.domain.interactor
 
 import io.paritytech.polkadotapp.chains.multiNetwork.chain.model.Chain
 import io.paritytech.polkadotapp.common.data.memory.ComputationalScope
-import io.paritytech.polkadotapp.common.data.network.TestnetEnvironment
 import io.paritytech.polkadotapp.common.utils.logFailure
-import io.paritytech.polkadotapp.feature_account_api.data.repository.AccountRepository
 import io.paritytech.polkadotapp.feature_coinage_api.domain.model.BackupProgress
 import io.paritytech.polkadotapp.feature_coinage_api.domain.service.CoinageBackupService
 import io.paritytech.polkadotapp.feature_coinage_api.domain.usecase.CoinageBalanceConverterUseCase
 import io.paritytech.polkadotapp.feature_coinage_api.domain.usecase.CoinageHoldings
 import io.paritytech.polkadotapp.feature_coinage_api.domain.usecase.CoinageHoldingsUseCase
-import io.paritytech.polkadotapp.feature_coinage_api.domain.usecase.CoinageTestnetFundUseCase
 import io.paritytech.polkadotapp.feature_coinage_api.domain.usecase.ShareCoinageLogsUseCase
-import io.paritytech.polkadotapp.feature_dotns_api.domain.DotNsTld
-import io.paritytech.polkadotapp.feature_dotns_api.domain.DotNsTldProvider
-import io.paritytech.polkadotapp.feature_products_api.domain.FundingConfig
-import io.paritytech.polkadotapp.feature_products_api.domain.FundingDomainProvider
 import io.paritytech.polkadotapp.feature_tokens_api.di.DigitalDollarChainAssetProvider
 import io.paritytech.polkadotapp.feature_tokens_api.domain.ChainAssetProvider
 import io.paritytech.polkadotapp.feature_wallet_impl.domain.model.CoinageHoldingsInfo
@@ -26,27 +19,11 @@ import javax.inject.Inject
 
 class DigitalDollarCardDetailsInteractor @Inject constructor(
     @param:DigitalDollarChainAssetProvider private val chainAssetProvider: ChainAssetProvider,
-    private val environment: TestnetEnvironment,
-    private val coinageTestnetFundUseCase: CoinageTestnetFundUseCase,
     private val coinageBackupService: CoinageBackupService,
     private val shareCoinageLogsUseCase: ShareCoinageLogsUseCase,
-    private val fundingDomainProvider: FundingDomainProvider,
     private val coinageHoldingsUseCase: CoinageHoldingsUseCase,
-    private val coinageBalanceConverterUseCase: CoinageBalanceConverterUseCase,
-    private val accountRepository: AccountRepository,
-    private val dotNsTldProvider: DotNsTldProvider,
+    private val coinageBalanceConverterUseCase: CoinageBalanceConverterUseCase
 ) {
-    companion object {
-        private val TOP_UP_AMOUNT = 150.toBigDecimal()
-        private val NIGHTLY_TOP_UP_AMOUNT = 10.toBigDecimal()
-        private const val FAUCET_PRODUCT = "faucet"
-
-        internal fun faucetUrl(tld: DotNsTld, recipient: String): String =
-            "$FAUCET_PRODUCT${tld.suffix}/?address=$recipient"
-    }
-
-    suspend fun getFundingConfig(): Result<FundingConfig> = fundingDomainProvider.getFundingConfig()
-
     suspend fun asset(): Chain.Asset = chainAssetProvider.asset()
 
     /**
@@ -60,9 +37,6 @@ class DigitalDollarCardDetailsInteractor @Inject constructor(
             .map { holdingsInfoOf(it) }
             .logFailure("DigitalDollarCardDetailsInteractor: Failed to classify coinage holdings")
 
-    fun observeActionsEnabled(): Flow<Boolean> = coinageBackupService.subscribeProgress()
-        .map { it.actionsEnabled() }
-
     fun observeBackupProgress(): Flow<BackupProgress> = coinageBackupService.subscribeProgress()
 
     context(scope: ComputationalScope)
@@ -72,25 +46,6 @@ class DigitalDollarCardDetailsInteractor @Inject constructor(
     fun markBackupCompleted() = coinageBackupService.markAsCompleted()
 
     suspend fun shareCoinageLogs(): Result<Unit> = shareCoinageLogsUseCase().map { }
-
-    suspend fun autoFundAvailable() = environment != TestnetEnvironment.PRODUCTION
-
-    fun topUpOpensFaucet(): Boolean = environment == TestnetEnvironment.NIGHTLY || environment == TestnetEnvironment.DEV
-
-    suspend fun faucetUrl(): Result<String> = dotNsTldProvider.getTld().map { tld ->
-        faucetUrl(tld, accountRepository.getWalletAccount().addressIn(chainAssetProvider.chain()))
-    }
-
-    suspend fun testnetFund(): Result<Unit> {
-        val amount = when (environment) {
-            TestnetEnvironment.TESTNET -> TOP_UP_AMOUNT
-            TestnetEnvironment.NIGHTLY, TestnetEnvironment.PRODUCTION, TestnetEnvironment.DEV -> NIGHTLY_TOP_UP_AMOUNT
-        }
-
-        return coinageTestnetFundUseCase(amount)
-    }
-
-    private fun BackupProgress.actionsEnabled() = this !is BackupProgress.Initial && this !is BackupProgress.Deep
 
     private suspend fun holdingsInfoOf(holdings: CoinageHoldings): Result<CoinageHoldingsInfo> =
         coinageBalanceConverterUseCase.create().map { conversion ->
