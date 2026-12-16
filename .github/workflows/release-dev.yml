@@ -250,7 +250,7 @@ jobs:
       - name: Fingerprint the TrUAPI core in the APKs
         env:
           TRUAPI_REF: ${{ steps.truapi.outputs.ref }}
-          TRUAPI_SCHEMA_HASH: cebcc89a5e45bbd3
+          TRUAPI_SCHEMA_HASH: 8a3547dc87865cf2
         run: |
           fail() { echo "::error::$*"; exit 1; }
 
