@@ -238,11 +238,14 @@ jobs:
           SENTRY_DSN: ${{ vars.SENTRY_DSN }}
         # The dev build ships the PCF devnet stack. Its build config lives in this repository, and a
         # relative path would resolve against the core checkout, so it is passed as an absolute path.
+        # gradle.properties gives Gradle and the Kotlin daemon 8 GB each, all of this runner's 16 GB
+        # before Cargo links the TrUAPI core, so CI caps both at 4 GB.
         run: |
           TASKS=""
           for F in $FLAVORS; do TASKS="$TASKS assemble${F^}Dev"; done
           ./gradlew $TASKS "-Ptruapi.stackBuildConfig.dev=$GITHUB_WORKSPACE/stacks/pcf-devnet.build.json" \
-            --no-daemon --stacktrace
+            --no-daemon --stacktrace \
+            "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" -Pkotlin.daemon.jvmargs=-Xmx4g
 
       # The stripped core carries no version string, so tie each shipped
       # libtruapi.so to the pinned checkout's build output and that checkout's
