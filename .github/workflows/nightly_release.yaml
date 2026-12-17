@@ -77,9 +77,20 @@ jobs:
           hours: "24"
           release_notes_format: markdown
 
+      - name: Decide whether to build
+        id: build_gate
+        env:
+          HAS_NEW_PRS: ${{ steps.collect_prs.outputs.should_build }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$HAS_NEW_PRS" = "true" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Collect merged PRs — plain text
         id: collect_prs_plain
-        if: steps.collect_prs.outputs.should_build == 'true'
+        if: steps.build_gate.outputs.should_build == 'true'
         uses: novasamatech/github-actions/collect-prs@v5
         with:
           github_token: ${{ github.token }}
@@ -88,7 +99,7 @@ jobs:
           release_notes_format: plain
 
       - name: Prepare Android build files
-        if: steps.collect_prs.outputs.should_build == 'true'
+        if: steps.build_gate.outputs.should_build == 'true'
         uses: ./.github/actions/prepare-android-build
         with:
           google_services_json_base64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
@@ -98,7 +109,7 @@ jobs:
       - name: Build nightly APK
         # Held: this configuration ships from host-rust-core.
         # The condition this replaces:
-        #   if: steps.collect_prs.outputs.should_build == 'true'
+        #   if: steps.build_gate.outputs.should_build == 'true'
         if: false
         env:
           CI_KEYSTORE_KEY_ALIAS: ${{ secrets.CI_KEYSTORE_KEY_ALIAS }}
@@ -113,7 +124,7 @@ jobs:
       - name: Build vanilla nightly APK
         # Held: this configuration ships from host-rust-core.
         # The condition this replaces:
-        #   if: steps.collect_prs.outputs.should_build == 'true'
+        #   if: steps.build_gate.outputs.should_build == 'true'
         if: false
         env:
           CI_KEYSTORE_KEY_ALIAS: ${{ secrets.CI_KEYSTORE_KEY_ALIAS }}
@@ -126,7 +137,7 @@ jobs:
         run: ./gradlew assembleVanillaNightly --no-daemon --stacktrace
 
       - name: Build safetynet APKs
-        if: steps.collect_prs.outputs.should_build == 'true'
+        if: steps.build_gate.outputs.should_build == 'true'
         env:
           CI_KEYSTORE_KEY_ALIAS: ${{ secrets.CI_KEYSTORE_KEY_ALIAS }}
           CI_KEYSTORE_KEY_PASS: ${{ secrets.CI_KEYSTORE_KEY_PASS }}
@@ -140,7 +151,7 @@ jobs:
       - name: Build debug APK
         # Held: this configuration ships from host-rust-core.
         # The condition this replaces:
-        #   if: steps.collect_prs.outputs.should_build == 'true'
+        #   if: steps.build_gate.outputs.should_build == 'true'
         if: false
         env:
           CI_KEYSTORE_KEY_ALIAS: ${{ secrets.CI_KEYSTORE_KEY_ALIAS }}
@@ -154,7 +165,7 @@ jobs:
 
       - name: Build plain text release notes (for Firebase)
         id: meta
-        if: steps.collect_prs.outputs.should_build == 'true'
+        if: steps.build_gate.outputs.should_build == 'true'
         shell: bash
         env:
           COLLECT_RELEASE_NOTES_PLAIN: ${{ steps.collect_prs_plain.outputs.release_notes }}
@@ -172,7 +183,7 @@ jobs:
       - name: Upload nightly build to Firebase
         # Held: this configuration ships from host-rust-core.
         # The condition this replaces:
-        #   if: steps.collect_prs.outputs.should_build == 'true'
+        #   if: steps.build_gate.outputs.should_build == 'true'
         if: false
         uses: ./.github/actions/upload-to-firebase
         with:
@@ -185,7 +196,7 @@ jobs:
       - name: Upload vanilla nightly build to Firebase
         # Held: this configuration ships from host-rust-core.
         # The condition this replaces:
-        #   if: steps.collect_prs.outputs.should_build == 'true'
+        #   if: steps.build_gate.outputs.should_build == 'true'
         if: false
         uses: ./.github/actions/upload-to-firebase
         with:
@@ -196,7 +207,7 @@ jobs:
           upload-file: app/build/outputs/apk/vanilla/nightly/app-vanilla-nightly.apk
 
       - name: Upload safetynet build to Firebase
-        if: steps.collect_prs.outputs.should_build == 'true'
+        if: steps.build_gate.outputs.should_build == 'true'
         uses: ./.github/actions/upload-to-firebase
         with:
           appId: ${{ secrets.ANDROID_FIREBASE_SAFETYNET_APP_ID }}
@@ -208,7 +219,7 @@ jobs:
       - name: Upload to S3
         # Held: this configuration ships from host-rust-core.
         # The condition this replaces:
-        #   if: steps.collect_prs.outputs.should_build == 'true'
+        #   if: steps.build_gate.outputs.should_build == 'true'
         if: false
         uses: novasamatech/github-actions/s3-upload@v5
         with:
@@ -222,7 +233,7 @@ jobs:
       - name: Upload to S3 (static path)
         # Held: this configuration ships from host-rust-core.
         # The condition this replaces:
-        #   if: steps.collect_prs.outputs.should_build == 'true'
+        #   if: steps.build_gate.outputs.should_build == 'true'
         if: false
         uses: novasamatech/github-actions/s3-upload@v5
         with:
@@ -236,7 +247,7 @@ jobs:
       - name: Upload vanilla to S3
         # Held: this configuration ships from host-rust-core.
         # The condition this replaces:
-        #   if: steps.collect_prs.outputs.should_build == 'true'
+        #   if: steps.build_gate.outputs.should_build == 'true'
         if: false
         uses: novasamatech/github-actions/s3-upload@v5
         with:
@@ -250,7 +261,7 @@ jobs:
       - name: Upload vanilla to S3 (static path)
         # Held: this configuration ships from host-rust-core.
         # The condition this replaces:
-        #   if: steps.collect_prs.outputs.should_build == 'true'
+        #   if: steps.build_gate.outputs.should_build == 'true'
         if: false
         uses: novasamatech/github-actions/s3-upload@v5
         with:
@@ -265,7 +276,7 @@ jobs:
         # Held: it reports on the nightly build, which is no longer
         # produced here, so it would describe a frozen artifact.
         # The condition this replaces:
-        #   if: steps.collect_prs.outputs.should_build == 'true'
+        #   if: steps.build_gate.outputs.should_build == 'true'
         if: false
         uses: novasamatech/github-actions/trigger-allure-testops@v5
         with:
@@ -274,7 +285,7 @@ jobs:
           allure_token: ${{ secrets.ALLURE_TOKEN }}
 
       - name: Create / update nightly GitHub release
-        if: steps.collect_prs.outputs.should_build == 'true'
+        if: steps.build_gate.outputs.should_build == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_LIST: ${{ steps.collect_prs.outputs.release_notes }}
@@ -309,7 +320,7 @@ jobs:
         # Held: it reports on the nightly build, which is no longer
         # produced here, so it would describe a frozen artifact.
         # The condition this replaces:
-        #   if: steps.collect_prs.outputs.should_build == 'true'
+        #   if: steps.build_gate.outputs.should_build == 'true'
         if: false
         uses: novasamatech/github-actions/send-release-notification@v5
         with:
