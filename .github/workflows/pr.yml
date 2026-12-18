@@ -41,13 +41,21 @@ jobs:
 
       - name: Run tests
         env:
-          FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID }}
-          GOOGLE_OAUTH_ID: ${{ secrets.GOOGLE_OAUTH_ID }}
+          PASSKEY_RP_ID: ${{ vars.PASSKEY_RP_ID }}
           GOOGLE_PROJECT_ID: ${{ secrets.GOOGLE_PROJECT_ID }}
           NIGHTLY_FUNDING_MNEMONIC: ${{ secrets.DEV_FUNDING_MNEMONIC }}
         # testDevUnitTest of :feature:transactions:impl runs with the funding secret set above, and proves
-        # that the dev build type still compiles no funding mnemonic.
-        run: ./gradlew testGpDebugUnitTest testGpReleaseUnitTest testDebugUnitTest testReleaseUnitTest :feature:transactions:impl:testDevUnitTest --no-daemon --stacktrace
+        # that the dev build type still compiles no funding mnemonic. The release and dev unit tests read
+        # their build type's stack, which gradle.properties sets for neither.
+        # gradle.properties gives Gradle and the Kotlin daemon 8 GB each, all of this runner's 16 GB
+        # before Cargo and the test workers start, so CI caps both at 4 GB.
+        run: >-
+          ./gradlew testGpDebugUnitTest testGpReleaseUnitTest testDebugUnitTest testReleaseUnitTest
+          :feature:transactions:impl:testDevUnitTest
+          -Ptruapi.stackBuildConfig.release=stacks/release.build.json
+          "-Ptruapi.stackBuildConfig.dev=$GITHUB_WORKSPACE/stacks/pcf-devnet.build.json"
+          --no-daemon --stacktrace
+          "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" -Pkotlin.daemon.jvmargs=-Xmx4g
 
   build:
     name: Run build
@@ -72,8 +80,11 @@ jobs:
           CI_KEYSTORE_KEY_ALIAS: ${{ secrets.CI_KEYSTORE_KEY_ALIAS }}
           CI_KEYSTORE_KEY_PASS: ${{ secrets.CI_KEYSTORE_KEY_PASS }}
           CI_KEYSTORE_PASS: ${{ secrets.CI_KEYSTORE_PASS }}
-          FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID }}
-          GOOGLE_OAUTH_ID: ${{ secrets.GOOGLE_OAUTH_ID }}
+          PASSKEY_RP_ID: ${{ vars.PASSKEY_RP_ID }}
           GOOGLE_PROJECT_ID: ${{ secrets.GOOGLE_PROJECT_ID }}
           NIGHTLY_FUNDING_MNEMONIC: ${{ secrets.DEV_FUNDING_MNEMONIC }}
-        run: ./gradlew assembleGpDebug --no-daemon --stacktrace
+        # gradle.properties gives Gradle and the Kotlin daemon 8 GB each, all of this runner's 16 GB
+        # before Cargo links the TrUAPI core, so CI caps both at 4 GB.
+        run: >-
+          ./gradlew assembleGpDebug --no-daemon --stacktrace
+          "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" -Pkotlin.daemon.jvmargs=-Xmx4g

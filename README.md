@@ -1,8 +1,3 @@
-> [!WARNING]
-> This is an experimental proof-of-concept: a prototype and reference implementation developed and published by Parity. This open source code is provided for research, experimentation, and developer education only. It has not been audited, is actively experimental, and may contain bugs, vulnerabilities, or incomplete features. The app is a self-custodial wallet that can hold real assets — use at your own risk and obtain legal advice as appropriate — DYOR.
->
-> Parity does not deploy or operate this code and does not run any service behind it; it may update the code based on community feedback. If you experience problems with an app that was built from or distributed using this code, contact the party who built and distributed it, not Parity.
-
 <div align="center">
 
 # Polkadot Android
@@ -29,7 +24,7 @@
 - **Deeplinks** — Navigate the app and dApps through links and QR codes.
 - **Remote signing** — Connect to Polkadot Desktop and Polkadot Web and use Mobile as a signer.
 - **Multi-device sync** — Sync contacts and chats between Polkadot Mobile and Polkadot Desktop.
-- **Cloud backups** — Back up your account using Google Drive.
+- **Passkey backups** — Your account comes from a passkey in Google Password Manager, so it is restored on a new phone.
 - **Manual backups** — Keep your account stored only in the secure enclave storage locally.
 - **Customization** — Fully customizable UI design system with 5 default themes.
 
@@ -91,9 +86,8 @@ CURRENCY_SYMBOL=CASH
 FIAT_SYMBOL=$
 
 # Your Google Cloud / Firebase project (docs/DEPLOYMENT.md §4, §5.2)
-GOOGLE_OAUTH_ID=<OAuth 2.0 web client id used for Google Sign-In>
 GOOGLE_PROJECT_ID=<Google Cloud project number used for Play Integrity>
-FIRESTORE_DATABASE_ID=(default)
+PASSKEY_RP_ID=<domain hosting /.well-known/assetlinks.json for wallet passkeys>
 
 # Sentry slugs are mandatory for the Gradle plugin; reporting stays off while SENTRY_DSN is unset
 SENTRY_ORG=my-org
@@ -144,8 +138,9 @@ Firebase project define the set, so a fork can point the same build at Polkadot,
 The project has two flavors (`gp` with Google Play Services, `vanilla` without — it
 keeps Firebase Remote Config, which the app requires and which needs no Play Services
 on the device) and `debug` / `nightly` / `safetynet` / `dev` / `release` build types — e.g.
-`./gradlew assembleGpRelease` for a production build (requires the release keystore
-and secrets). Both flavors read the same set of mandatory variables; `vanilla` merely
+`./gradlew assembleGpRelease -Ptruapi.stackBuildConfig.release=stacks/release.build.json`
+for a production build (requires the release keystore and secrets, and names the build
+config that selects the Trinity stack, as `docs/DEPLOYMENT.md` §6 explains). Both flavors read the same set of mandatory variables; `vanilla` merely
 ignores the Google values at runtime.
 
 The `dev` build type produces a publicly distributable builder/preview build
@@ -165,7 +160,7 @@ Polkadot Android is a self-custodial superapp: your keys are created on your pho
 
 ### What it does
 
-1. **Keeps your keys on your device.** Your account is generated locally and encrypted with Android's hardware-backed keystore. You choose how to back it up: an encrypted backup in your own Google Drive, or no backup at all — keys stored only on the device.
+1. **Keeps your keys on your device.** Your account is generated locally and encrypted with Android's hardware-backed keystore. You choose how to back it up: a passkey in Google Password Manager that recreates the account on a new phone, or a recovery phrase you write down.
 2. **Gives you an on-chain name.** You register a username on Polkadot's [People Chain](https://wiki.polkadot.com/learn/learn-system-chains/). Your phone proves it's a unique device, which earns you an allowance for free transactions — no tokens needed to start.
 3. **Lets you chat without a messaging server.** Messages are end-to-end encrypted and delivered through the People Chain statement store, so there is no company inbox holding your conversations. Voice and video calls are encrypted and go directly peer-to-peer over WebRTC.
 4. **Sends money to names, not addresses.** Pick a username (or scan a QR code, or pay right inside a chat) — the app resolves it to an account on-chain and sends the payment. Swaps and auto-conversion run on [Asset Hub](https://wiki.polkadot.com/learn/learn-assets/)'s liquidity pools.
@@ -176,7 +171,6 @@ Polkadot Android is a self-custodial superapp: your keys are created on your pho
 
 - It does **not** act as a custodian of your keys or your money — the keys are stored only on your device, and nobody (including the developers) can freeze, recover, or move your funds. If you lose your device and have no cloud/written backup, the associated accounts are gone.
 - It does **not** route your chats and calls through company messaging servers — messages travel through the public chain, calls go peer-to-peer.
-- It is **not** a production-hardened product — treat it as a reference implementation (see the warning at the top).
 
 ### Centralised dependencies
 
@@ -201,12 +195,12 @@ Issues and pull requests are welcome. Read [CONTRIBUTING.md](./CONTRIBUTING.md) 
 
 If you build and distribute an app from this code, you are responsible for:
 
-- Reviewing the code yourself — this repository is a reference, not a hardened production build.
+- Reviewing the code yourself.
 - Checking that the dependencies are up to date and free of known vulnerabilities.
 - Securing your own fork and build environment (keys, secrets, network configuration) and the services you point the app at.
 - Deciding when to pick up new commits; security fixes land on `main` only and older revisions are not backported.
 
-Report vulnerabilities responsibly following [Parity's security policy](https://github.com/paritytech/.github/blob/main/SECURITY.md) — do not open public issues for security reports. For Parity's disclosure process and Bug Bounty programme, see [parity.io/bug-bounty](https://parity.io/bug-bounty). This proof-of-concept is maintained on a best-effort basis: reports are welcome, but there is no commitment to a fix or a timeline.
+Report vulnerabilities responsibly following [Parity's security policy](https://github.com/paritytech/.github/blob/main/SECURITY.md) — do not open public issues for security reports. For Parity's disclosure process and Bug Bounty programme, see [parity.io/bug-bounty](https://parity.io/bug-bounty).
 
 ## License
 

@@ -97,7 +97,7 @@ android {
             signingConfig = signingConfigs.getByName("dev")
             applicationIdSuffix = ".nightly"
             manifestPlaceholders["appName"] = localProperties.readSecretOrNull("NIGHTLY_APPLICATION_NAME")
-                ?: localProperties.readSecretOrThrow("APPLICATION_NAME")
+                ?: "${localProperties.readSecretOrThrow("APPLICATION_NAME")} (Nightly)"
         }
         getByName("safetynet") {
             matchingFallbacks.addAll(listOf("nightly", "debug"))
@@ -163,6 +163,7 @@ dependencies {
 
     implementation(project(":common"))
     implementation(libs.sentry)
+    implementation(libs.sentry.android)
     implementation(project(":design"))
     implementation(project(":chains"))
     implementation(project(":database"))
@@ -189,7 +190,6 @@ dependencies {
     implementation(project(":feature:statement-store:impl"))
     implementation(project(":feature:transaction-storage:impl"))
     implementation(project(":feature:pgas:impl"))
-    implementation(project(":feature:chain-resources:impl"))
     implementation(project(":feature:cross-chain-transfers:impl"))
     implementation(project(":feature:sso:impl"))
     implementation(project(":feature:scan:impl"))
@@ -207,8 +207,8 @@ dependencies {
     // Endregion features
 
     // Region tools
-    implementation(project(":tools:auth:impl"))
     implementation(project(":tools:backup:impl"))
+    implementation(project(":tools:passkeys:impl"))
     implementation(project(":tools:integrity:impl"))
     implementation(project(":tools:jwt-auth:impl"))
     implementation(project(":tools:biometrics:impl"))
@@ -266,9 +266,17 @@ sentry {
     }
 }
 
-// The iOS host turns no log line into a Sentry event, and SentryLogTree covers the truapi lines.
+// The iOS host turns no log line into a Sentry event, and HostLogSinkTree already matches the truapi lines.
 configurations.configureEach {
     exclude(group = "io.sentry", module = "sentry-android-timber")
 }
 
 apply(from = rootProject.file("gradle/truapi-unit-tests.gradle.kts"))
+
+// The SDK bundle :bindings:truapi-host builds for instrumentation test pages.
+android.sourceSets.getByName("androidTest").assets.srcDir(
+    project(":bindings:truapi-host").layout.buildDirectory.dir("generated/truapi-test-assets"),
+)
+tasks.matching { it.name.endsWith("AndroidTestAssets") }.configureEach {
+    dependsOn(":bindings:truapi-host:copyTrUAPITestSdk")
+}

@@ -10,9 +10,9 @@ android {
 
     defaultConfig {
         val localProperties = gradleLocalProperties(rootDir, providers)
-        // Optional on the devnet lane: its DEV and NIGHTLY builds top up through the faucet product
-        // (DigitalDollarCardDetailsInteractor.topUpOpensFaucet), so they need no funding account compiled
-        // in. Empty compiles, and RealTestnetTransactionOrigins refuses to fund from it.
+        // Optional on the devnet lane, whose builds fund through the core's funding providers and need no
+        // funding account compiled in. Empty compiles, and RealTestnetTransactionOrigins refuses to fund
+        // from it.
         buildConfigString(
             "NIGHTLY_FUNDING_MNEMONIC",
             localProperties.readSecretOrDefault("NIGHTLY_FUNDING_MNEMONIC", "")
@@ -20,8 +20,8 @@ android {
     }
 
     buildTypes {
-        // DEV builds are distributed publicly and top up through the faucet product, so they carry no
-        // funding account, whatever the environment or local.properties supply.
+        // DEV builds are distributed publicly, so they carry no funding account, whatever the
+        // environment or local.properties supply.
         getByName("dev") {
             buildConfigString("NIGHTLY_FUNDING_MNEMONIC", "")
         }

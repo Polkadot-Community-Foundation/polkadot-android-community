@@ -7,10 +7,10 @@ inputs:
       SHA so an unrelated merge there cannot turn this build red; bump it
       deliberately.
       The app's HostCallbacks implementation must match the native API surface
-      at this commit. Currently the @parity/truapi@0.31.0 release tag, whose
+      at this commit. Currently the @parity/truapi@0.34.0 release tag, whose
       hosts/android this tree is vendored from; bump the two together.
     required: false
-    default: "a2eef84214a983e99d530cc675c140de52cf7250"
+    default: "b44c71f472354443171c3b2e69c13847232ddf21"
 
 runs:
   using: "composite"
