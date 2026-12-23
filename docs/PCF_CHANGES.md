@@ -22,15 +22,26 @@ These stay for as long as PCF builds this app.
 
 ## Feature switches
 
+### No web App Links while Browse is off
+
+- **File:** `app/src/main/AndroidManifest.xml`
+- **Change:** the `https` intent filter for `dot.li`, `paseo.li`, `test.li` and their subdomains is
+  removed for every build type, so those links open in the browser. Release builds ship without
+  Browse and refuse every product except the built-in funding ones, so other product links ended
+  on an error in the app. `polkadotapp://` links are unchanged.
+- **Upstream still claims them if:** `git show TAG:app/src/main/AndroidManifest.xml | grep -c 'android:host="\*\.dot\.li"'`
+  prints `1`.
+- **Retire when:** release builds ship Browse.
+
 ### Linked devices on in release builds
 
 - **File:** `common/src/main/java/io/paritytech/polkadotapp/common/utils/FeatureFlags.kt`
 - **Change:** `LINKED_DEVICES` is on in every build type. Upstream ties it to `SAFETY_MODE`,
   which turns it off in release and safetynet builds. It shows Linked devices in Settings,
-  accepts pairing deep links and QR codes (including `dot.li/pair` App Links) and watches SSO
-  events. Device sync, with file sync between the user's own devices, runs only with a paired
-  Polkadot Desktop. Pairing gives the paired host the account's chat private key and root
-  entropy source; both are derived from the recovery phrase, so unlinking does not revoke them.
+  accepts `polkadotapp://pair` deep links and QR codes and watches SSO events. Device sync, with
+  file sync between the user's own devices, runs only with a paired Polkadot Desktop. Pairing
+  gives the paired host the account's chat private key and root entropy source; both are derived
+  from the recovery phrase, so unlinking does not revoke them.
 - **Upstream still off if:** `git show TAG:common/src/main/java/io/paritytech/polkadotapp/common/utils/FeatureFlags.kt | grep -cE 'LINKED_DEVICES\s*->\s*true'`
   prints `0`.
 - **Retire when:** upstream turns it on in release builds, or PCF ships release builds without it.
