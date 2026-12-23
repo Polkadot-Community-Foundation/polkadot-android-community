@@ -1,6 +1,5 @@
 package io.paritytech.polkadotapp.feature_device_sync_impl.domain.fileTransfer
 
-import io.paritytech.polkadotapp.common.domain.model.DataByteArray
 import io.paritytech.polkadotapp.common.utils.InformationSize
 import io.paritytech.polkadotapp.common.utils.InformationSize.Companion.bytes
 import io.paritytech.polkadotapp.common.utils.logFailure
@@ -28,10 +27,8 @@ class SyncFileRequester(
     private val noResponseTimeout: Duration,
     private val scope: CoroutineScope,
 ) {
-    private class ExpectedFile(val totalSize: InformationSize, val fileHash: DataByteArray)
-
     private class IncomingFile(val writer: SyncFileWriter) {
-        var expected: ExpectedFile? = null
+        var totalSize: InformationSize? = null
         var outcome: SiblingFileOutcome? = null
     }
 
@@ -191,16 +188,15 @@ class SyncFileRequester(
     private fun receiveHeader(file: IncomingFile, header: SyncFileMessage.FilesResponse.Header, onBytes: (InformationSize) -> Unit) {
         if (file.outcome != null) return
 
-        val expected = ExpectedFile(totalSize = header.totalSize, fileHash = header.fileHash)
-        file.expected = expected
+        file.totalSize = header.totalSize
         onBytes(file.writer.storedBytes())
 
-        if (file.writer.storedBytes() >= expected.totalSize) complete(file, expected)
+        if (file.writer.storedBytes() >= header.totalSize) complete(file, header.totalSize)
     }
 
     private fun receiveChunk(file: IncomingFile, chunk: SyncFileMessage.FilesResponse.Chunk, onBytes: (InformationSize) -> Unit) {
         if (file.outcome != null) return
-        val expected = file.expected ?: return
+        val totalSize = file.totalSize ?: return
 
         try {
             file.writer.write(chunk.data.value, offset = chunk.offset)
@@ -213,16 +209,13 @@ class SyncFileRequester(
 
         onBytes(chunk.data.value.size.bytes)
 
-        if (file.writer.storedBytes() >= expected.totalSize) complete(file, expected)
+        if (file.writer.storedBytes() >= totalSize) complete(file, totalSize)
     }
 
-    private fun complete(file: IncomingFile, expected: ExpectedFile) {
+    private fun complete(file: IncomingFile, totalSize: InformationSize) {
         try {
-            file.writer.finish(expected.totalSize, expected.fileHash.value)
+            file.writer.finish(totalSize)
             resolve(file, SiblingFileOutcome.Completed)
-        } catch (e: SyncFileWriterException.HashMismatch) {
-            Timber.w(e, "SyncFileRequester: a file from $peerLogId does not match its hash")
-            resolve(file, SiblingFileOutcome.HashMismatch)
         } catch (e: IOException) {
             Timber.e(e, "SyncFileRequester: failed to finish a file from $peerLogId")
             resolve(file, SiblingFileOutcome.SizeMismatch)

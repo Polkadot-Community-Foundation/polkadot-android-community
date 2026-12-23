@@ -7,8 +7,6 @@ import io.mockk.every
 import io.mockk.mockk
 import io.paritytech.polkadotapp.chains.multiNetwork.connection.ChainConnectionRefCounter
 import io.paritytech.polkadotapp.common.domain.model.toDataByteArray
-import io.paritytech.polkadotapp.feature_device_sync_api.domain.activeInstallation.ActiveInstallationState
-import io.paritytech.polkadotapp.feature_device_sync_api.domain.activeInstallation.ActiveInstallationStateProvider
 import io.paritytech.polkadotapp.feature_transactions.api.data.EnrichedSendableExtrinsic
 import io.paritytech.polkadotapp.feature_transactions.api.domain.durable.AsyncDurableSubmissionPolicy
 import io.paritytech.polkadotapp.feature_transactions.api.domain.durable.DurableTxId
@@ -23,7 +21,6 @@ import io.paritytech.polkadotapp.feature_transactions_impl.data.durable.DurableT
 import io.paritytech.polkadotapp.test_shared.TestCoroutineDispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -362,9 +359,6 @@ class DurableSubmissionExecutorTest {
             launcher = launcher,
             recoveryScheduler = recoveryScheduler,
             chainConnectionRefCounter = connections,
-            activeInstallationStateProvider = object : ActiveInstallationStateProvider {
-                override fun observeState() = flowOf(ActiveInstallationState.THIS_INSTALLATION)
-            },
             dispatchers = TestCoroutineDispatchers(StandardTestDispatcher(testScheduler)),
         ).also { it.ensureStarted() }
     }

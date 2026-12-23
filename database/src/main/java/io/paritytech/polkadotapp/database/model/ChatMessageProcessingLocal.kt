@@ -22,6 +22,5 @@ import androidx.room.Index
 class ChatMessageProcessingLocal(
     val chatId: ByteArray,
     val messageId: String,
-    val middlewareId: String,
-    val processedAt: Long?,
+    val middlewareId: String
 )

@@ -11,18 +11,14 @@ import io.paritytech.polkadotapp.app.root.domain.ObserveTabWarningsUseCase
 import io.paritytech.polkadotapp.common.data.memory.ComputationalScope
 import io.paritytech.polkadotapp.common.presentation.tabs.BottomTab
 import io.paritytech.polkadotapp.feature_chats_api.domain.ChatMessageSender
-import io.paritytech.polkadotapp.feature_device_sync_api.domain.activeInstallation.ActiveInstallationStateProvider
-import io.paritytech.polkadotapp.feature_device_sync_api.domain.activeInstallation.runWhileThisInstallation
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 class MainInteractor @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val messageSender: ChatMessageSender,
     private val observeTabWarningsUseCase: ObserveTabWarningsUseCase,
-    private val tooltipStorage: TooltipStorage,
-    private val activeInstallationStateProvider: ActiveInstallationStateProvider,
+    private val tooltipStorage: TooltipStorage
 ) {
     context(scope: ComputationalScope)
     fun initialize() {
@@ -32,11 +28,7 @@ class MainInteractor @Inject constructor(
             AppSetIdManager.get(context)
         }
 
-        scope.launch {
-            activeInstallationStateProvider.runWhileThisInstallation {
-                with(ComputationalScope(this)) { messageSender.startExtensions() }
-            }
-        }
+        messageSender.startExtensions()
     }
 
     fun observeTabWarnings(): Flow<Map<BottomTab, Boolean>> = observeTabWarningsUseCase()

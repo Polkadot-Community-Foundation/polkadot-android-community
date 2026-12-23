@@ -62,11 +62,7 @@ class CoinagePaymentProcessingExtension @Inject constructor(
     private val reclaimHandedOffCoinsUseCase: ReclaimHandedOffCoinsUseCase,
     private val timeProvider: TimeProvider,
 ) : ChatExtension {
-    companion object {
-        const val ID = "CoinagePaymentProcessing"
-    }
-
-    override val id = ID
+    override val id = "CoinagePaymentProcessing"
 
     override val activationStateExternallyControlled: Boolean = false
 

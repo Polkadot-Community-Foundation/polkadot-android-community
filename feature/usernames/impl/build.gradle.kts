@@ -18,7 +18,6 @@ dependencies {
     implementation(project(":feature:backup:api"))
     implementation(project(":feature:usernames:api"))
     implementation(project(":feature:chain-resources:api"))
-    implementation(project(":feature:device-sync:api"))
     implementation(project(":feature:dotns-gateway:api"))
 
     implementation(project(":tools:integrity:api"))

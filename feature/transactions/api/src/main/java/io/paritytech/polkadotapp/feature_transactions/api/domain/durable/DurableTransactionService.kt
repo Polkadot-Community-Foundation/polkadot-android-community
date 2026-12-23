@@ -92,8 +92,4 @@ sealed class DurableTxRegistrationError(message: String) : Exception(message) {
     data object MissingEraAnchor : DurableTxRegistrationError("Extrinsic reports no era anchor block") {
         private fun readResolve(): Any = MissingEraAnchor
     }
-
-    data object NotActiveInstallation : DurableTxRegistrationError("This installation is not the active one") {
-        private fun readResolve(): Any = NotActiveInstallation
-    }
 }

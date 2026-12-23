@@ -40,8 +40,6 @@ import io.paritytech.polkadotapp.feature_chats_impl.domain.seen.SeenMessageProvi
 import io.paritytech.polkadotapp.feature_chats_impl.domain.sessions.signer.ContactChatSigners
 import io.paritytech.polkadotapp.feature_chats_impl.domain.usecase.SyncContactUsernameUseCase
 import io.paritytech.polkadotapp.feature_chats_impl.utils.ChatPushTokenUtils
-import io.paritytech.polkadotapp.feature_device_sync_api.domain.activeInstallation.ActiveInstallationState
-import io.paritytech.polkadotapp.feature_device_sync_api.domain.activeInstallation.ActiveInstallationStateProvider
 import io.paritytech.polkadotapp.feature_statement_store_api.data.encryption.CommunicationEncryption
 import io.paritytech.polkadotapp.feature_statement_store_api.domain.CommunicationSessionCreator
 import io.paritytech.polkadotapp.feature_statement_store_api.domain.StatementStoreMessageProver
@@ -128,7 +126,6 @@ internal class RealContactChatSessionManager @Inject constructor(
     private val keepSingleSeenMessagePolicy: KeepSingleSeenMessagePolicy,
     private val transientMessageProcessor: TransientMessageProcessor,
     private val chatActiveTracker: ChatActiveTracker,
-    private val activeInstallationStateProvider: ActiveInstallationStateProvider,
     dispatchers: CoroutineDispatchers
 ) : ContactChatSessionManager, ContactChatSessionRestarter, CoroutineScope, ChatSessionCallbacks {
     companion object {
@@ -252,16 +249,9 @@ internal class RealContactChatSessionManager @Inject constructor(
             .distinctUntilChanged()
     }
 
-    private fun subscribeEnabledIdsOnThisInstallation(): Flow<Set<AccountId>> = combine(
-        refCounter.enabledIds,
-        activeInstallationStateProvider.observeState()
-            .map { it == ActiveInstallationState.THIS_INSTALLATION }
-            .distinctUntilChanged(),
-    ) { enabledIds, isThisInstallation -> if (isThisInstallation) enabledIds else emptySet() }
-
     private fun subscribeToEnabledContacts() {
         combine(
-            subscribeEnabledIdsOnThisInstallation(),
+            refCounter.enabledIds,
             accountRepository.walletAccountFlow(),
             contactsRepository.subscribeContactsWithDevicePresence(),
         ) { enabledIds, walletAccount, contacts ->

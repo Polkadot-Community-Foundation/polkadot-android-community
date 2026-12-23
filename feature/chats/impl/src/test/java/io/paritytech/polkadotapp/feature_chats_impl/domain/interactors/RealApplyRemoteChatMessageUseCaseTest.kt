@@ -5,11 +5,10 @@ import io.paritytech.polkadotapp.chains.multiNetwork.KnownChains
 import io.paritytech.polkadotapp.common.domain.model.AccountId
 import io.paritytech.polkadotapp.common.domain.model.toDataByteArray
 import io.paritytech.polkadotapp.feature_account_api.data.repository.AccountRepository
-import io.paritytech.polkadotapp.feature_chats_api.domain.interactors.ApplyRemoteChatMessageUseCase.MessageForSync
+import io.paritytech.polkadotapp.feature_chats_api.domain.interactors.ApplyRemoteChatMessageUseCase.Placement
 import io.paritytech.polkadotapp.feature_chats_api.domain.model.ChatId
 import io.paritytech.polkadotapp.feature_chats_api.domain.model.ChatMessage
 import io.paritytech.polkadotapp.feature_chats_api.domain.model.ChatMessageOrigin
-import io.paritytech.polkadotapp.feature_chats_api.domain.model.SyncedMessagePlacement
 import io.paritytech.polkadotapp.feature_chats_impl.data.model.toEncodedMessage
 import io.paritytech.polkadotapp.feature_chats_impl.data.repository.ChatMessageRepository
 import io.paritytech.polkadotapp.feature_chats_impl.data.repository.ContactsRepository
@@ -48,14 +47,11 @@ class RealApplyRemoteChatMessageUseCaseTest {
         withMessageAlreadyProcessed()
 
         useCase.apply(
-            MessageForSync(
-                encoded = encodedIncomingText(),
-                peerAccountId = peerAccountId,
-                isOutgoing = false,
-                status = ChatMessage.Status.NEW,
-                order = 42L,
-            ),
-            SyncedMessagePlacement.BY_TIMESTAMP,
+            encodedIncomingText(),
+            peerAccountId,
+            isOutgoing = false,
+            status = ChatMessage.Status.NEW,
+            placement = Placement.BY_TIMESTAMP,
         )
 
         verify(chatEngine).saveMessage(

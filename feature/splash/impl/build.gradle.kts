@@ -20,7 +20,6 @@ dependencies {
     implementation(project(":tools:remoteconfig:api"))
 
     implementation(project(":feature:account:api"))
-    implementation(project(":feature:device-sync:api"))
     implementation(project(":feature:usernames:api"))
     implementation(project(":feature:statement-store:api"))
 }

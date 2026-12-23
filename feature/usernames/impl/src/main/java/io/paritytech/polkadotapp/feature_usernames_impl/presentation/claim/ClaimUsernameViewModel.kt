@@ -64,7 +64,7 @@ class ClaimUsernameViewModel @Inject constructor(
 
     private suspend fun handleOnboardingStatus(status: AccountOnboardingStatus) {
         when {
-            status.isOnboarded -> router.openInstallationCheck()
+            status.isOnboarded -> router.openMain()
             status.isWaitingInQueue -> router.openRegistrationQueue()
             status.accountCreated -> {
                 state.update { it.copy(showRecoverOption = false) }

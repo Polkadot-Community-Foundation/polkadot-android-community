@@ -23,8 +23,6 @@ import io.paritytech.polkadotapp.chains.multiNetwork.connection.ChainConnectionR
 import io.paritytech.polkadotapp.chains.multiNetwork.connection.withConnectionEnabled
 import io.paritytech.polkadotapp.common.utils.logFailure
 import io.paritytech.polkadotapp.common.utils.toWorkerResult
-import io.paritytech.polkadotapp.feature_device_sync_api.data.worker.runWorkOnThisInstallation
-import io.paritytech.polkadotapp.feature_device_sync_api.domain.activeInstallation.ActiveInstallationStateProvider
 import io.paritytech.polkadotapp.feature_transactions.api.domain.durable.TxCompletionOracle
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -49,7 +47,6 @@ class DurableRecoveryWorker @AssistedInject constructor(
     private val submissionExecutor: DurableSubmissionExecutor,
     private val chainConnectionRefCounter: ChainConnectionRefCounter,
     private val oracles: Map<String, @JvmSuppressWildcards TxCompletionOracle>,
-    private val activeInstallationStateProvider: ActiveInstallationStateProvider,
 ) : CoroutineWorker(appContext, params) {
     companion object {
         private const val WORK_ID = "DurableTxRecovery"
@@ -77,7 +74,7 @@ class DurableRecoveryWorker @AssistedInject constructor(
         }
     }
 
-    override suspend fun doWork(): Result = activeInstallationStateProvider.runWorkOnThisInstallation {
+    override suspend fun doWork(): Result {
         durabilityLogD("Recovery worker run started")
 
         promoteToForeground()
@@ -89,7 +86,7 @@ class DurableRecoveryWorker @AssistedInject constructor(
         // A connection per chain a domain lives on: the loop watches all of them, and a pass can pin any.
         val chains = oracles.values.mapTo(mutableSetOf()) { it.chainId }
 
-        chainConnectionRefCounter.withConnectionEnabled(chains, WORK_ID) {
+        return chainConnectionRefCounter.withConnectionEnabled(chains, WORK_ID) {
             recoveryLoop.runUntilSettled()
         }.logFailure("Durable recovery loop stopped early")
             .onSuccess { durabilityLogD("Recovery worker run settled") }

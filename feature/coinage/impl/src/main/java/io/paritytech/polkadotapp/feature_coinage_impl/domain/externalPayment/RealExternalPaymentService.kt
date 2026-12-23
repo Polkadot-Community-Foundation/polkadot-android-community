@@ -9,7 +9,6 @@ import io.paritytech.polkadotapp.feature_coinage_api.domain.externalPayment.Exte
 import io.paritytech.polkadotapp.feature_coinage_api.domain.externalPayment.ExternalPaymentKey
 import io.paritytech.polkadotapp.feature_coinage_api.domain.externalPayment.ExternalPaymentService
 import io.paritytech.polkadotapp.feature_coinage_api.domain.externalPayment.ExternalPaymentWorkerStarter
-import io.paritytech.polkadotapp.feature_coinage_api.domain.externalPayment.ExternalPaymentsCounter
 import io.paritytech.polkadotapp.feature_coinage_api.domain.externalPayment.PaymentStatus
 import io.paritytech.polkadotapp.feature_coinage_impl.domain.externalPayment.model.ExternalPayment
 import io.paritytech.polkadotapp.feature_coinage_impl.domain.externalPayment.repository.ExternalPaymentRepository
@@ -22,7 +21,7 @@ import javax.inject.Inject
 class RealExternalPaymentService @Inject constructor(
     private val repository: ExternalPaymentRepository,
     private val workerStarter: ExternalPaymentWorkerStarter,
-) : ExternalPaymentService, ExternalPaymentsCounter {
+) : ExternalPaymentService {
     override suspend fun initiatePayment(
         key: ExternalPaymentKey,
         amount: Balance,
@@ -35,10 +34,6 @@ class RealExternalPaymentService @Inject constructor(
 
     override suspend fun exists(key: ExternalPaymentKey): Result<Boolean> = runCancellableCatching {
         repository.exists(key)
-    }
-
-    override suspend fun countPendingPayments(): Result<Int> = runCancellableCatching {
-        repository.countPending()
     }
 
     override fun subscribePaymentStatus(key: ExternalPaymentKey): Flow<PaymentStatus> = repository.observe(key)

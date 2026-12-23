@@ -4,8 +4,6 @@ package io.paritytech.polkadotapp.common.data.worker.stateMachine
 
 import androidx.work.ListenableWorker
 import io.paritytech.polkadotapp.common.data.worker.stateMachine.WorkerStateMachineState.*
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import timber.log.Timber
 import kotlin.time.Instant
 
@@ -100,8 +98,6 @@ abstract class BaseWorkerStateMachine<S : WorkerStateMachineState<S, T>, T>(
         val result = with(transition) {
             state.performTransition()
         }
-
-        currentCoroutineContext().ensureActive()
 
         when (result) {
             is TransitionResult.TransitionPerformed -> {
