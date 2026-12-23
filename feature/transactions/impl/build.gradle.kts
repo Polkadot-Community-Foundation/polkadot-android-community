@@ -20,7 +20,6 @@ android {
 
 dependencies {
     api(project(":feature:transactions:api"))
-    implementation(project(":feature:device-sync:api"))
 
     implementation(libs.hilt.android)
     implementation(libs.hilt.androidx.work)

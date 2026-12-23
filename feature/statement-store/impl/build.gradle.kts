@@ -26,7 +26,6 @@ dependencies {
     implementation(project(":feature:people:api"))
     implementation(project(":feature:dotns:api"))
     implementation(project(":feature:chain-resources:api"))
-    implementation(project(":feature:device-sync:api"))
 
     testImplementation(project(":test-shared"))
     testImplementation(libs.mockk)

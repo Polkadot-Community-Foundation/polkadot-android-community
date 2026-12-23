@@ -1,6 +1,5 @@
 package io.paritytech.polkadotapp.common.presentation.notification
 
-import androidx.annotation.StringRes
 import androidx.compose.runtime.Stable
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
@@ -15,9 +14,8 @@ interface AppNotifier {
     fun notify(notification: AppNotification)
 }
 
-fun AppNotifier.success(message: String) = notify(AppNotification.Success(AppNotificationText.Plain(message)))
-fun AppNotifier.error(message: String) = notify(AppNotification.Error(AppNotificationText.Plain(message)))
-fun AppNotifier.error(@StringRes messageRes: Int) = notify(AppNotification.Error(AppNotificationText.Resource(messageRes)))
+fun AppNotifier.success(message: String) = notify(AppNotification.Success(message))
+fun AppNotifier.error(message: String) = notify(AppNotification.Error(message))
 
 @Singleton
 class RealAppNotifier @Inject constructor() : AppNotifier {

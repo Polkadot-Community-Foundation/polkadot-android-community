@@ -3,7 +3,6 @@ package io.paritytech.polkadotapp.feature_chats_api.domain.interactors
 import io.paritytech.polkadotapp.common.domain.model.AccountId
 import io.paritytech.polkadotapp.feature_chats_api.domain.model.ChatMessage
 import io.paritytech.polkadotapp.feature_chats_api.domain.model.ChatMessageSyncCursor
-import io.paritytech.polkadotapp.feature_chats_api.domain.model.SyncedMessagePlacement
 import kotlinx.coroutines.flow.Flow
 import kotlin.time.Instant
 
@@ -21,7 +20,18 @@ interface ApplyRemoteChatMessageUseCase {
         val nextCursor: ChatMessageSyncCursor?,
     )
 
-    suspend fun apply(message: MessageForSync, placement: SyncedMessagePlacement)
+    enum class Placement {
+        BY_TIMESTAMP,
+        AFTER_EXISTING,
+    }
+
+    suspend fun apply(
+        encoded: ByteArray,
+        peerAccountId: AccountId,
+        isOutgoing: Boolean,
+        status: ChatMessage.Status,
+        placement: Placement,
+    )
 
     suspend fun getMessagesUpdatedAfter(after: Instant): List<MessageForSync>
 

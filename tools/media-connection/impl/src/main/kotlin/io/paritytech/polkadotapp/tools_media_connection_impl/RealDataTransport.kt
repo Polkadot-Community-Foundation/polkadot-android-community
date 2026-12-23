@@ -25,9 +25,5 @@ class RealDataTransport(
         dataChannelSignaling.awaitChannelOpen()
     }
 
-    override suspend fun awaitSendBufferEmpty() {
-        dataChannelSignaling.awaitSendBufferEmpty()
-    }
-
     override fun isOpen(): Boolean = dataChannelSignaling.isOpen()
 }

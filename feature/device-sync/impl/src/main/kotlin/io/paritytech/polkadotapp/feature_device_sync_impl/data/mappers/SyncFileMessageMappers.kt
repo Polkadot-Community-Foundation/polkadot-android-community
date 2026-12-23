@@ -37,7 +37,7 @@ fun SyncFileMessage.toScale(): SyncFileMessageScale = when (this) {
     )
 
     is SyncFileMessage.FilesResponse.Header -> SyncFileMessageScale.Header(
-        FileHeaderScale(requestId, fileIndex.toUInt(), totalSize.toScale(), fileHash.value)
+        FileHeaderScale(requestId, fileIndex.toUInt(), totalSize.toScale())
     )
 
     is SyncFileMessage.FilesResponse.Chunk -> SyncFileMessageScale.Chunk(
@@ -73,7 +73,6 @@ fun SyncFileMessageScale.toDomain(): SyncFileMessage = when (this) {
         requestId = header.requestId,
         fileIndex = header.fileIndex.toInt(),
         totalSize = header.totalSize.toInformationSize(),
-        fileHash = header.fileHash.toDataByteArray(),
     )
 
     is SyncFileMessageScale.Chunk -> SyncFileMessage.FilesResponse.Chunk(

@@ -34,7 +34,7 @@ class SplashViewModel @Inject constructor(
                 .first()
 
             when {
-                status.isOnboarded -> router.openInstallationCheck()
+                status.isOnboarded -> router.openMain()
                 status.isWaitingInQueue -> router.openRegistrationQueue()
                 status.accountCreated -> router.openClaimUsername()
                 else -> router.openThemeSelection()

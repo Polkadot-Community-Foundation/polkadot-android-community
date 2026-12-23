@@ -1,12 +1,13 @@
 package io.paritytech.polkadotapp.feature_usernames_impl.presentation
 
 import io.paritytech.polkadotapp.common.presentation.navigation.ReturnableRouter
-import io.paritytech.polkadotapp.feature_device_sync_api.presentation.InstallationCheckRouter
 
-interface UsernamesRouter : ReturnableRouter, InstallationCheckRouter {
+interface UsernamesRouter : ReturnableRouter {
     fun openCreateWallet()
 
     fun openWriteDownPhrase()
+
+    fun openMain()
 
     fun openRecoverOptions()
 

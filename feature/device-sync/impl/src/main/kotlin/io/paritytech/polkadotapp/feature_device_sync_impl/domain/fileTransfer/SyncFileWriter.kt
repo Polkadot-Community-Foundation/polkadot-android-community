@@ -2,7 +2,6 @@ package io.paritytech.polkadotapp.feature_device_sync_impl.domain.fileTransfer
 
 import io.paritytech.polkadotapp.common.utils.InformationSize
 import io.paritytech.polkadotapp.common.utils.InformationSize.Companion.bytes
-import io.paritytech.polkadotapp.common.utils.sha256
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -13,8 +12,6 @@ sealed class SyncFileWriterException(message: String) : IOException(message) {
 
     class SizeMismatch(expected: InformationSize, stored: InformationSize) :
         SyncFileWriterException("Expected ${expected.inWholeBytes} bytes, stored ${stored.inWholeBytes}")
-
-    class HashMismatch : SyncFileWriterException("Stored bytes do not match the sender's file hash")
 }
 
 class SyncFileWriter(private val destination: File) {
@@ -34,7 +31,7 @@ class SyncFileWriter(private val destination: File) {
         openOutput().write(data)
     }
 
-    fun finish(totalSize: InformationSize, fileHash: ByteArray) {
+    fun finish(totalSize: InformationSize) {
         output?.fd?.sync()
         close()
 
@@ -53,23 +50,12 @@ class SyncFileWriter(private val destination: File) {
             partial.parentFile?.mkdirs()
             partial.createNewFile()
         }
-
-        requireStoredHash(fileHash)
-
         if (!partial.renameTo(destination)) throw IOException("Failed to move ${partial.name} to ${destination.name}")
     }
 
     fun discard() {
         close()
         partial.delete()
-    }
-
-    private fun requireStoredHash(fileHash: ByteArray) {
-        val storedHash = partial.inputStream().use { it.sha256() }
-        if (storedHash.contentEquals(fileHash)) return
-
-        discard()
-        throw SyncFileWriterException.HashMismatch()
     }
 
     fun close() {

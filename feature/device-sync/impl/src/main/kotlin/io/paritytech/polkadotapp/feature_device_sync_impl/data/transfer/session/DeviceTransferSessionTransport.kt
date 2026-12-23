@@ -8,16 +8,10 @@ import io.paritytech.polkadotapp.feature_device_sync_impl.data.signaling.SyncSig
 import io.paritytech.polkadotapp.feature_device_sync_impl.data.signaling.SyncSignalingTransport
 import io.paritytech.polkadotapp.feature_device_sync_impl.data.signaling.subscribeNewMessages
 import io.paritytech.polkadotapp.feature_statement_store_api.domain.CommunicationSession
-import io.paritytech.polkadotapp.feature_statement_store_api.domain.models.CommunicationSessionEvent
-import io.paritytech.polkadotapp.feature_statement_store_api.domain.models.EncodedMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
@@ -44,14 +38,8 @@ class DeviceTransferSessionTransport(
 
     override fun subscribeEnvelopes(): Flow<SyncSignalingEnvelope> = envelopes.receiveAsFlow()
 
-    suspend fun sendRejection(): Result<Unit> = coroutineScope {
-        val rejectionMessage = encode(DeviceTransferSessionMessageScale.Rejected)
-        val sendOutcome = async(start = CoroutineStart.UNDISPATCHED) {
-            communicationSession.subscribeEvents().mapNotNull { event -> event.sendOutcomeOf(rejectionMessage) }.first()
-        }
-
-        communicationSession.sendMessage(rejectionMessage)
-        sendOutcome.await()
+    fun sendRejection() {
+        send(DeviceTransferSessionMessageScale.Rejected)
     }
 
     suspend fun awaitRejection() {
@@ -59,18 +47,7 @@ class DeviceTransferSessionTransport(
     }
 
     private fun send(message: DeviceTransferSessionMessageScale) {
-        communicationSession.sendMessage(encode(message))
-    }
-
-    private fun encode(message: DeviceTransferSessionMessageScale): EncodedMessage {
-        return BinaryScale.encodeToByteArray<DeviceTransferSessionMessageScale>(message)
-    }
-
-    private fun CommunicationSessionEvent.sendOutcomeOf(message: EncodedMessage): Result<Unit>? = when (this) {
-        is CommunicationSessionEvent.MessagesSentSuccessfully -> Result.success(Unit).takeIf { messages.any { it.contentEquals(message) } }
-        is CommunicationSessionEvent.MessagesFailedToSend -> Result.failure<Unit>(error).takeIf { messages.any { it.contentEquals(message) } }
-        is CommunicationSessionEvent.SessionFailed -> Result.failure(error)
-        else -> null
+        communicationSession.sendMessage(BinaryScale.encodeToByteArray<DeviceTransferSessionMessageScale>(message))
     }
 
     private fun route(message: DeviceTransferSessionMessageScale) {

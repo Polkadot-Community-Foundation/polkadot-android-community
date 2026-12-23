@@ -1,7 +1,6 @@
 package io.paritytech.polkadotapp.feature_products_impl.domain.operation
 
 import io.paritytech.polkadotapp.common.utils.logFailure
-import io.paritytech.polkadotapp.feature_products_api.domain.operation.ProductOperationsCounter
 import io.paritytech.polkadotapp.feature_products_api.model.ProductId
 import io.paritytech.polkadotapp.feature_products_impl.data.repository.ProductFundingOperationRepository
 import io.paritytech.polkadotapp.feature_products_impl.domain.worker.ProductWorkerRefCounter
@@ -25,7 +24,7 @@ interface ProductOperationService {
     /** Idempotent: an unknown or already-ended id is a successful no-op. */
     suspend fun end(productId: ProductId, id: OperationId): Result<Unit>
 
-    /** Re-acquires the worker for every operation left open by a previous run. */
+    /** Re-acquires the worker for every operation left open by a previous run. Called once at startup. */
     suspend fun resumeOpenOperations()
 }
 
@@ -33,7 +32,7 @@ interface ProductOperationService {
 class RealProductOperationService @Inject constructor(
     private val workerRefCounter: ProductWorkerRefCounter,
     private val repository: ProductFundingOperationRepository,
-) : ProductOperationService, ProductOperationsCounter {
+) : ProductOperationService {
     private data class OperationKey(val productId: ProductId, val id: OperationId)
 
     private val mutex = Mutex()
@@ -64,8 +63,6 @@ class RealProductOperationService @Inject constructor(
         repository.delete(id).logFailure("Failed to delete funding operation ${id.value} for $productId")
         return Result.success(Unit)
     }
-
-    override suspend fun countOpenOperations(): Result<Int> = repository.count()
 
     override suspend fun resumeOpenOperations() {
         val records = repository.loadAll()

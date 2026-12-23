@@ -28,7 +28,5 @@ sealed interface SiblingFileOutcome {
 
     data object SizeMismatch : SiblingFileOutcome
 
-    data object HashMismatch : SiblingFileOutcome
-
     data object Interrupted : SiblingFileOutcome
 }

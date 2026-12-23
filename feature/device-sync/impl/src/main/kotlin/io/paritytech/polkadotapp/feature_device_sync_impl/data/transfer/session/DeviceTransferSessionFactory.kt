@@ -6,7 +6,6 @@ import io.paritytech.polkadotapp.common.utils.childScope
 import io.paritytech.polkadotapp.common.utils.flatMap
 import io.paritytech.polkadotapp.common.utils.runCancellableCatching
 import io.paritytech.polkadotapp.feature_account_api.data.repository.AccountRepository
-import io.paritytech.polkadotapp.feature_device_sync_api.domain.transfer.DeviceTransferRequestId
 import io.paritytech.polkadotapp.feature_device_sync_impl.data.signaling.SyncPeerChannelSignaling
 import io.paritytech.polkadotapp.feature_device_sync_impl.domain.transfer.DeviceTransferConstants
 import io.paritytech.polkadotapp.feature_device_sync_impl.domain.transfer.DeviceTransferSeed
@@ -16,8 +15,8 @@ import io.paritytech.polkadotapp.feature_statement_store_api.domain.Communicatio
 import io.paritytech.polkadotapp.feature_statement_store_api.domain.models.StatementLifetime
 import io.paritytech.polkadotapp.feature_statement_store_api.domain.models.StatementStoreActivityReporting
 import io.paritytech.polkadotapp.tools_media_connection_api.domain.PeerChannelFactory
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import java.util.UUID
 import javax.inject.Inject
 
 class DeviceTransferSessionFactory @Inject constructor(
@@ -28,7 +27,7 @@ class DeviceTransferSessionFactory @Inject constructor(
     private val timeProvider: TimeProvider,
 ) {
     suspend fun create(
-        requestId: DeviceTransferRequestId,
+        requestId: UUID,
         role: DeviceTransferRole,
         parentScope: CoroutineScope,
     ): Result<DeviceTransferSession> {
@@ -39,7 +38,7 @@ class DeviceTransferSessionFactory @Inject constructor(
 
     private suspend fun createSession(
         seed: DeviceTransferSeed,
-        requestId: DeviceTransferRequestId,
+        requestId: UUID,
         role: DeviceTransferRole,
         parentScope: CoroutineScope,
     ): DeviceTransferSession {
@@ -58,8 +57,7 @@ class DeviceTransferSessionFactory @Inject constructor(
             statementLifetime = StatementLifetime.Limited(DeviceTransferConstants.STATEMENT_LIFETIME),
         )
         val transport = DeviceTransferSessionTransport(communicationSession, scope)
-        val peerFound = CompletableDeferred<Unit>()
-        val signaling = SyncPeerChannelSignaling(transport = transport, scope = scope, onOfferIdDetermined = { peerFound.complete(Unit) })
+        val signaling = SyncPeerChannelSignaling(transport = transport, scope = scope, onOfferIdDetermined = {})
 
         return DeviceTransferSession(
             requestId = requestId,
@@ -69,7 +67,6 @@ class DeviceTransferSessionFactory @Inject constructor(
             peerChannelFactory = peerChannelFactory,
             timeProvider = timeProvider,
             scope = scope,
-            peerFound = peerFound,
         )
     }
 

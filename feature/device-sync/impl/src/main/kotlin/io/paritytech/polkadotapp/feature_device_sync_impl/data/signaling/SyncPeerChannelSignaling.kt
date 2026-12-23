@@ -5,10 +5,8 @@ import io.paritytech.polkadotapp.tools_media_connection_api.domain.EncodedSdp
 import io.paritytech.polkadotapp.tools_media_connection_api.domain.PeerChannelSignaling
 import io.paritytech.polkadotapp.tools_media_connection_api.domain.signaling.SignalingMessage
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
@@ -38,7 +36,6 @@ class SyncPeerChannelSignaling(
     private val answerInbox = Channel<Pair<SyncOfferId, SignalingMessage.Answer>>(Channel.UNLIMITED)
     private val iceInbox = Channel<Pair<SyncOfferId, SignalingMessage.IceCandidates>>(Channel.UNLIMITED)
     private val reconnectInbox = Channel<SyncOfferId>(Channel.UNLIMITED)
-    private val incomingEnvelopes = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     init {
         transport.subscribeEnvelopes()
@@ -85,13 +82,7 @@ class SyncPeerChannelSignaling(
         incomingReconnects().first()
     }
 
-    suspend fun awaitReconnectRequestIgnoring(staleOfferId: SyncOfferId?) {
-        incomingReconnects().first { offerId -> offerId != staleOfferId }
-    }
-
     fun activeOfferId(): SyncOfferId? = activeOfferFlow.value
-
-    fun observeIncomingEnvelopes(): Flow<Unit> = incomingEnvelopes
 
     private fun incomingOffers(): Flow<Pair<SyncOfferId, SignalingMessage.Offer>> =
         offerInbox.receiveAsFlow().filter { (id, _) -> id != activeOfferFlow.value }
@@ -113,7 +104,6 @@ class SyncPeerChannelSignaling(
     }
 
     private fun routeToInbox(envelope: SyncSignalingEnvelope) {
-        incomingEnvelopes.tryEmit(Unit)
         when (val message = envelope.message) {
             is SignalingMessage.Offer -> offerInbox.trySend(envelope.offerId to message)
             is SignalingMessage.Answer -> answerInbox.trySend(envelope.offerId to message)

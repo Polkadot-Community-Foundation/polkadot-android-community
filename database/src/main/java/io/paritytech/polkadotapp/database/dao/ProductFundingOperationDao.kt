@@ -16,7 +16,4 @@ interface ProductFundingOperationDao {
 
     @Query("SELECT * FROM product_funding_operations")
     suspend fun getAll(): List<ProductFundingOperationLocal>
-
-    @Query("SELECT COUNT(*) FROM product_funding_operations")
-    suspend fun count(): Int
 }
